@@ -32,8 +32,6 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
 - **Exports** transparent sprite sheets, JSON frame data, MP4 previews and a `.blend` file
 
-![Five looks on the same skeleton](docs/wardrobe.png)
-
 ## Works best with Claude
 
 Built and tested with **Claude Opus 5.5**, and designed for Anthropic's Claude models, in Claude Code or the Claude app. The workflow relies on the model looking at its own renders and fixing what it sees, so pick a model that can read images and run code.
