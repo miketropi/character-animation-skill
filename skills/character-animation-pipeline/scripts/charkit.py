@@ -8,7 +8,12 @@ import math
 import os
 import sys
 
-import bpy
+try:
+    import bpy
+except ModuleNotFoundError:
+    raise SystemExit("Blender's Python module (bpy) is not installed in this Python, " + sys.version.split()[0] + ". It exists only for Python 3.13 "
+                     "(bpy 5.1 and later) and 3.11 (bpy 4.2 to 5.0): uv venv --python 3.13 .venv, then install scripts/requirements.txt "
+                     "there. See references/setup.md.") from None
 import numpy as np
 from mathutils import Matrix, Vector
 
@@ -99,6 +104,7 @@ class Character:
         self.extra = [r[0] for r in extra_bones]
         self.mats, self.faces, self.slots, self._tag = {}, {}, {}, ("base", "body")
         self._pictures = {}
+        self.source, self.is_lit = {}, False
         self.looks = {}                                      # the materials again, in the form fastdraw wants
         self._render_setup()
 
@@ -133,7 +139,7 @@ class Character:
         def mix(top, mask):
             nonlocal cur
             x = nodes.new("ShaderNodeMix")
-            x.data_type = "RGBA"
+            x.data_type, x.name = "RGBA", "SHADE"
             link(mask, x.inputs[0])
             if cur is None:
                 x.inputs[6].default_value = lin(color)
@@ -617,10 +623,83 @@ class Character:
         self.cam.data.ortho_scale = scale
         self.scene.render.resolution_x = self.scene.render.resolution_y = size
 
+    def lit(self, samples=24):
+        """Switch from flat drawing to an ordinary lit 3D render with the same textures and drawn faces. Call it after build."""
+        if self.is_lit:
+            return
+        self.is_lit = True
+        for m in {s.material for o in self.scene.objects if o.type == "MESH" for s in o.material_slots if s.material}:
+            nodes, link = m.node_tree.nodes, m.node_tree.links
+            em = next((n for n in nodes if n.type == "EMISSION"), None)
+            if em is None:                                   # already an ordinary material
+                continue
+            for n in nodes:
+                if n.name.startswith("SHADE"):               # the drawn shadow would double the real one
+                    for k in list(n.inputs[0].links):
+                        link.remove(k)
+                    n.inputs[0].default_value = 0
+            b = nodes.new("ShaderNodeBsdfPrincipled")
+            b.inputs["Roughness"].default_value = .75
+            b.inputs["Specular IOR Level"].default_value = .25
+            if em.inputs[0].links:
+                link.new(em.inputs[0].links[0].from_socket, b.inputs["Base Color"])
+            else:
+                b.inputs["Base Color"].default_value = em.inputs[0].default_value
+            for k in list(em.outputs[0].links):
+                link.new(b.outputs[0], k.to_socket)
+            self._relief(bpy.data.materials.get(self.source.get(m.name, "")), m, b)
+        for name, turn, power, soft in (("Key", (-38, -32, 0), 2.6, 12), ("Fill", (-12, 48, 0), .9, 40)):
+            sun = bpy.data.objects.new(name, bpy.data.lights.new(name, "SUN"))
+            sun.data.energy, sun.data.angle = power, math.radians(soft)
+            sun.parent = self.cam                            # light from the viewer's side in every direction the character turns
+            sun.rotation_euler = [math.radians(v) for v in turn]
+            self.scene.collection.objects.link(sun)
+        w = self.scene.world or bpy.data.worlds.new("World")
+        self.scene.world, w.use_nodes = w, True
+        sky = next((n for n in w.node_tree.nodes if n.type == "BACKGROUND"), None)
+        if sky is None:
+            sky, end = w.node_tree.nodes.new("ShaderNodeBackground"), w.node_tree.nodes.new("ShaderNodeOutputWorld")
+            w.node_tree.links.new(sky.outputs[0], end.inputs[0])
+        sky.inputs[0].default_value, sky.inputs[1].default_value = (.92, .95, 1, 1), .42
+        s = self.scene.cycles
+        s.samples, s.max_bounces, s.use_denoising = samples, 2, True
+        s.transparent_max_bounces = 8                        # cut-out shapes such as a fringe
+
+    def _relief(self, old, new, shader):
+        """Bring the normal map and the roughness of a generated model's own material along."""
+        was = old and next((n for n in old.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if not was:
+            return
+        nodes, link = new.node_tree.nodes, new.node_tree.links.new
+
+        def source(socket, kind):
+            while socket.links:
+                n = socket.links[0].from_node
+                if n.type == kind:
+                    return n
+                socket = next((i for i in n.inputs if i.links), None)
+                if socket is None:
+                    return None
+
+        rough = source(was.inputs["Roughness"], "TEX_IMAGE")
+        if rough and rough.image:
+            t, split = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeSeparateColor")
+            t.image = rough.image
+            link(t.outputs[0], split.inputs[0])
+            link(split.outputs[1], shader.inputs["Roughness"])          # glTF keeps it in green
+        elif not was.inputs["Roughness"].links:
+            shader.inputs["Roughness"].default_value = max(.35, was.inputs["Roughness"].default_value)
+        bump = source(was.inputs["Normal"], "TEX_IMAGE")
+        if bump and bump.image:
+            t, n = nodes.new("ShaderNodeTexImage"), nodes.new("ShaderNodeNormalMap")
+            t.image = bump.image
+            link(t.outputs[0], n.inputs["Color"])
+            link(n.outputs[0], shader.inputs["Normal"])
+
     def picture(self, region=(0, 1, 0, 1), smooth=3):
         """The current frame as (RGBA array, (left, top)), or None when only Cycles can draw this character."""
         seen = [o for o in self.scene.objects if o.type == "MESH" and not o.hide_render]
-        if not fastdraw.library() or any(o.data.materials[0].name not in self.looks or len(o.data.materials) > 1 for o in seen):
+        if self.is_lit or not fastdraw.library() or any(o.data.materials[0].name not in self.looks or len(o.data.materials) > 1 for o in seen):
             return None
         r = self.scene.render
         return fastdraw.draw(seen, self.looks, self.cam, (r.resolution_x, r.resolution_y), region, smooth)

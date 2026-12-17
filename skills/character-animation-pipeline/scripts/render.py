@@ -7,12 +7,14 @@ python render.py --out out --actions idle,angry --style toon
 python render.py --out out --actions sit_down,sit_loop --style pixel --wear hair=buns,top=stripes,bag=none
 python render.py --out out --actions walk --directions 8 --style pixel   # s, se, e, ne, n, nw, w, sw
 python render.py --character mine.py --snapshot face.png    # flat face of a generated model, to measure and draw on
+python render.py --out out --actions idle,wave --style 3d   # a generated model with its own textures, lit like a 3D render
 python render.py --out out --wardrobe                        # every hair x top/bottom pairing, standing
 """
 import argparse
 import importlib.util
 import itertools
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -21,12 +23,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PIL import Image  # noqa: E402
 
+import charkit  # noqa: E402,F401    loads bpy first, so that a character file may import mathutils anywhere
 import faces as face_art  # noqa: E402
 from actions import ACTIONS as READY_MADE, face_at  # noqa: E402
+from media import HOW, ffmpeg_problem  # noqa: E402
 from pixelate import boosts, clean, find_palette, pixelate, sheet  # noqa: E402
 
 COMPASS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")        # where the character heads on screen; s is toward the viewer
-STEP = {"toon": 2, "pixel": 3}                               # from 24 fps: 12 fps toon, 8 fps pixel
+STEP = {"toon": 2, "pixel": 3, "3d": 2}                      # from 24 fps: 12 fps, pixel 8 fps
 
 
 def parse_wear(text):
@@ -41,57 +45,68 @@ PER_CELL = 6                                                 # rendered pixels b
 
 
 class Fit:
-    """Frames cut to the character, so that almost every art pixel shows something.
+    """Frames that hold every pose, with one size of character in all actions.
 
-    All actions share one size of character. Each action gets the smallest frame that holds all of its poses from all sides.
+    Pixel frames are cut to the character, so that almost every art pixel shows something. Other styles keep the square view
+    of --scale and --size, and an action that needs more room, such as a jump, gets a larger frame instead of a smaller character.
     """
 
-    def __init__(self, c, start, times, views, a):
-        import math
-
-        from charkit import Vector
-        self.c, self.elevation, self.vector, self.math = c, a.elevation, Vector, math
-        boxes, stand = {}, None
+    def __init__(self, c, start, times, views, a, wanted):
+        self.c, self.elevation, self.cell = c, a.elevation, PER_CELL if a.style == "pixel" else 1
+        pixel, boxes = a.style == "pixel", {}
         for n in times:
             start(n)
             for azimuth in views.values():
-                c.view(azimuth=azimuth, elevation=a.elevation, scale=2, at=Vector((0, 0, 0)), size=64)
+                c.view(azimuth=azimuth, elevation=a.elevation, scale=2, at=(0, 0, 0), size=64)
                 for f in times[n]:
                     c.scene.frame_set(f)
-                    b = c.extent()
-                    boxes.setdefault(n, []).append(b)
-        start(next(iter(times)))
+                    boxes.setdefault(n, []).append(c.extent())
+        start("idle" if "idle" in times else next(iter(times)))                  # the same measure in every run
         c.scene.frame_set(0)
         b = c.extent()
         stand = b[3] - max(b[2], -.05)
-        reach = {n: (max(max(-q[0], q[1]) for q in v), min(q[2] for q in v), max(q[3] for q in v)) for n, v in boxes.items()}
-        if a.frame:
-            wide, low, high = max(r[0] for r in reach.values()), min(r[1] for r in reach.values()), max(r[2] for r in reach.values())
-            self.unit = (a.frame - 4) / max(2 * wide, high - low)                # 4: outline and one clear pixel on each side
+        reach = {n: (max(max(-q[0], q[1]) for q in v), -min(q[2] for q in v), max(q[3] for q in v)) for n, v in boxes.items()
+                 if n in wanted}
+        up, down, half, edge = 0, 0, 0, 2                                        # 2: the outline and one clear pixel
+        if pixel and a.frame:
+            wide, low, high = (max(r[i] for r in reach.values()) for i in range(3))
+            self.unit = (a.frame - 4) / max(2 * wide, low + high)
             reach = dict.fromkeys(reach, (wide, low, high))
-        else:
+        elif pixel:
             self.unit = a.tall / stand
-        self.frames = {}
+        else:
+            self.unit, edge = a.size / a.scale, max(8, a.size // 80)
+            middle = .56 * math.cos(math.radians(a.elevation)) * self.unit       # the camera looks at the chest
+            up, down, half = a.size / 2 + middle, a.size / 2 - middle, a.size / 2
+        self.frames, self.height = {}, round(stand * self.unit)
         for n, (wide, low, high) in reach.items():
-            down, up, half = math.ceil(-low * self.unit) + 2, math.ceil(high * self.unit) + 2, math.ceil(wide * self.unit) + 2
-            w, h = (a.frame, a.frame) if a.frame else (math.ceil(half / 4) * 8, math.ceil((up + down) / 8) * 8)
-            self.frames[n] = (w, h, min(down, h - 2))        # spare rows go above the head
-        sizes = ", ".join(f"{n} {w}x{h}" for n, (w, h, _) in self.frames.items())
-        print(f"character {round(stand * self.unit)} art pixels tall; frames: {sizes}")
+            d, u, h2 = (max(least, math.ceil(v * self.unit) + edge) for least, v in ((down, low), (up, high), (half, wide)))
+            w, h = (a.frame, a.frame) if pixel and a.frame else (math.ceil(h2 / 4) * 8, math.ceil((u + d) / 8 - 1e-6) * 8)
+            self.frames[n] = (w, h, min(round(d), h - 2))                        # spare rows go above the head
+        sizes = ", ".join(f"{n} {self.frames[n][0]}x{self.frames[n][1]}" for n in wanted)
+        print(f"character {self.height} {'art ' * pixel}pixels tall; frames: {sizes}")
 
     def aim(self, n, azimuth):
-        """Point the camera so that the ground line and the body's middle fall on whole art pixels."""
+        """Point the camera so that the ground line and the body's middle fall on whole pixels."""
         w, h, down = self.frames[n]
-        m, big = self.math, max(w, h)
-        az, el = m.radians(azimuth), m.radians(self.elevation)
-        up = self.vector((-m.sin(el) * m.cos(az), -m.sin(el) * m.sin(az), m.cos(el)))
-        self.c.view(azimuth=azimuth, elevation=self.elevation, scale=big / self.unit, at=up * ((h / 2 - down) / self.unit), size=big * PER_CELL)
+        big, az, el = max(w, h), math.radians(azimuth), math.radians(self.elevation)
+        up = charkit.Vector((-math.sin(el) * math.cos(az), -math.sin(el) * math.sin(az), math.cos(el)))
+        self.c.view(azimuth=azimuth, elevation=self.elevation, scale=big / self.unit, at=up * ((h / 2 - down) / self.unit), size=big * self.cell)
         r = self.c.scene.render
-        r.resolution_x, r.resolution_y = w * PER_CELL, h * PER_CELL
+        r.resolution_x, r.resolution_y = w * self.cell, h * self.cell
 
     def pivot(self, n):
         w, h, down = self.frames[n]
         return [w // 2, h - down]
+
+
+def room(c, frames, scale):
+    """The camera width that holds these frames from the current side, at least scale."""
+    need = 0
+    for f in frames:
+        c.scene.frame_set(f)
+        need = max(need, *map(abs, c.extent()))
+    return max(scale, need * 2.06)
 
 
 def check_margins(paths, least=6):
@@ -120,21 +135,36 @@ def on_color(im, color, size=None, pixel=False):
 
 
 def video(images, path, fps, repeat=1):
-    if not shutil.which("ffmpeg"):
-        print("ffmpeg not found, writing GIF instead")
-        path = path.with_suffix(".gif")
-        images[0].save(path, save_all=True, append_images=images[1:], duration=1000 // fps, loop=0)
-        return path
-    w, h = images[0].size
-    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-                          "-r", str(fps), "-i", "-", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p",
-                          "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
-    for im in images * repeat:
-        p.stdin.write(im.tobytes())
-    p.stdin.close()
-    if p.wait():
-        raise SystemExit("ffmpeg failed")
+    """MP4 through ffmpeg, or a GIF when ffmpeg is missing or broken. The sprites never depend on it."""
+    why = ffmpeg_problem()
+    if not why:
+        w, h = images[0].size
+        p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+                              "-r", str(fps), "-i", "-", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p",
+                              "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        _, said = p.communicate(b"".join(im.tobytes() for im in images * repeat))       # reads its messages, and survives an early end
+        if not p.returncode:
+            return path
+        path.unlink(missing_ok=True)
+        why = "ffmpeg failed: " + " ".join(said.decode(errors="replace").split())[:300]
+    if why not in video.told:
+        video.told.add(why)
+        print(f"WARNING {why}. Writing GIF instead of MP4; {HOW}")
+    path = path.with_suffix(".gif")
+    images[0].save(path, save_all=True, append_images=images[1:], duration=1000 // fps, loop=0)
     return path
+
+
+video.told = set()
+
+
+def earlier(out, style):
+    """What is known about the sheets that other runs left in this folder."""
+    try:
+        old = json.loads((out / f"{style}_sprites.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in old.items() if (out / v["file"]).exists()}
 
 
 def main():
@@ -153,7 +183,8 @@ def main():
     ap.add_argument("--azimuth", type=float, default=-28)
     ap.add_argument("--directions", type=int, choices=(1, 4, 8), default=1, help="render every action from 4 or 8 sides; replaces --azimuth")
     ap.add_argument("--elevation", type=float, default=4, help="camera height in degrees; 25 to 40 suits top-down games")
-    ap.add_argument("--scale", type=float, default=1.3, help="camera width in character heights; pixel sprites frame themselves")
+    ap.add_argument("--scale", type=float, default=1.3, help="toon and 3d: camera width in character heights; an action that needs more gets a larger frame")
+    ap.add_argument("--size", type=int, default=640, help="toon and 3d: size of a standard frame in pixels")
     ap.add_argument("--tall", type=int, default=160, help="pixel style: height of the standing character in art pixels; frames are cut to fit")
     ap.add_argument("--frame", "--cells", dest="frame", type=int, help="pixel style: square frames of this size instead, with the character as large as they allow")
     ap.add_argument("--colors", type=int, default=56, help="pixel style: most colours in the palette")
@@ -182,8 +213,14 @@ def main():
     ACTIONS = {**READY_MADE, **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
     props = {slot: None for x in ACTIONS.values() for slot in x.get("wear", {}) if slot in c.slots}
 
+    ready = set()
+
     def start(action):
         """Select an action and dress for it: pieces that belong to one action stay hidden in the others."""
+        if action not in ready:
+            x = ACTIONS[action]
+            c.animate(action, x["keys"], x["length"], x["loop"], x.get("layer"))
+            ready.add(action)
         c.use(action)
         c.wear(**{**props, **ACTIONS[action].get("wear", {}), **wear})
 
@@ -191,8 +228,8 @@ def main():
     for n in wanted:
         if n not in ACTIONS:
             raise SystemExit(f"unknown action {n!r}; have {', '.join(ACTIONS)}")
-        x = ACTIONS[n]
-        c.animate(n, x["keys"], x["length"], x["loop"], x.get("layer"))
+    if a.style == "3d":
+        c.lit()
     tmp = out / "frames"
     cam = dict(azimuth=a.azimuth, elevation=a.elevation, scale=a.scale)
 
@@ -212,9 +249,10 @@ def main():
         print("wrote", out / "wardrobe.png")
     elif a.still is not None:
         tmp.mkdir(exist_ok=True)
-        c.view(size=900, **cam)
         for n in wanted:
             start(n)
+            c.view(size=900, **cam)
+            c.view(size=900, **{**cam, "scale": room(c, [a.still], a.scale)})
             c.shot(a.still, tmp / "t.png", face_at(ACTIONS[n]["face"], a.still))
             shown = on_color(Image.open(tmp / "t.png"), a.background)
             if a.compare:                                    # judging from memory hides mistakes
@@ -238,27 +276,33 @@ def main():
             picks = [picks[round(i * (len(picks) - 1) / (cols - 1))] for i in range(cols)] if len(picks) > cols else picks
             for v, az in enumerate((a.azimuth, -90)):        # the side view shows foot contact and arm clipping
                 c.view(azimuth=az, scale=a.scale, size=size)
+                c.view(azimuth=az, scale=room(c, picks, a.scale), size=size)
                 for k, f in enumerate(picks):
                     c.shot(f, tmp / "t.png", face_at(ACTIONS[n]["face"], f))
                     grid.paste(on_color(Image.open(tmp / "t.png"), a.background), (k * size, (2 * r + v) * size))
         grid.save(out / "contact_sheet.png")
         print("wrote", out / "contact_sheet.png")
     else:
-        step, size, k = STEP[a.style], 640, PER_CELL
+        step, k = STEP[a.style], PER_CELL
         views = {"": a.azimuth}
         if a.directions > 1:
             views = {f"_{COMPASS[v]}": -45 * v for v in range(0, 8, 8 // a.directions)}
-        times = {n: range(0, ACTIONS[n]["length"] + (0 if ACTIONS[n]["loop"] else 1), step) for n in wanted}
-        fit = Fit(c, start, times, views, a) if pixel else None
+        made = {n + tail for n in wanted for tail in views}
+        kept = {name: m for name, m in earlier(out, a.style).items() if name not in made}
+        sized = [*wanted, *({m.get("action", name) for name, m in kept.items()} & set(ACTIONS) - set(wanted))] if a.frame else wanted
+        times = {n: range(0, ACTIONS[n]["length"] + (0 if ACTIONS[n]["loop"] else 1), step) for n in sized}
+        if "idle" in ACTIONS:
+            times.setdefault("idle", [0])                    # only to measure the standing height
+        fit = Fit(c, start, times, views, a, sized)
         info, files = {}, {}
+        other = [name for name, m in kept.items() if abs(m.get("character_height", fit.height) - fit.height) > 1]
+        if other:
+            print(f"WARNING the character is {fit.height} px tall here, but another size in the earlier {', '.join(other)}; render them again together")
         for n in wanted:
             start(n)
             x = ACTIONS[n]
             for tail, azimuth in views.items():
-                if pixel:
-                    fit.aim(n, azimuth)
-                else:
-                    c.view(size=size, **{**cam, "azimuth": azimuth})
+                fit.aim(n, azimuth)
                 d = tmp / f"{a.style}_{n}{tail}"
                 shutil.rmtree(d, ignore_errors=True)
                 d.mkdir(parents=True)
@@ -267,8 +311,19 @@ def main():
                 files[n, tail] = sorted(d.glob("*.png"))
                 bad = check_margins(files[n, tail], 1 if pixel else 6)
                 if bad:
-                    print(f"WARNING {n}{tail}: character touches the frame edge in {bad[:5]}; raise --scale")
-        pal = find_palette([f for v in files.values() for f in v[::2]], a.colors, a.merge, 3e-5) if pixel else None
+                    print(f"WARNING {n}{tail}: character touches the frame edge in {bad[:5]}")
+        pal = None
+        if pixel:
+            look = dict(character=Path(a.character).stem, wear=wear, colors=a.colors, merge=a.merge)
+            note, seed = out / "pixel_palette.json", []
+            if kept and note.exists():                       # colours of the earlier sheets stay, and only missing ones are added
+                was = json.loads(note.read_text())
+                if was.pop("palette_hex") and was == look:
+                    seed = json.loads(note.read_text())["palette_hex"]
+                else:
+                    print("WARNING the earlier sheets here have another outfit or colour settings, so their palette differs from this one")
+            pal = find_palette([f for v in files.values() for f in v[::2]], a.colors, a.merge, 3e-5, seed)
+            note.write_text(json.dumps({**look, "palette_hex": ["%02x%02x%02x" % tuple(int(v) for v in p) for p in pal]}))
         boost = boosts(pal, {k: float(v) for k, v in (p.split("=") for p in filter(None, a.boost.split(",")))}) if pixel else None
         for n in wanted:
             shown = []
@@ -278,14 +333,13 @@ def main():
                     ims = [clean(pixelate(im, pal, boost=boost, cell=k)) for im in ims]
                 name = f"{n}{tail}"
                 info[name] = {**sheet(ims, out / f"{a.style}_{name}.png"), "fps": 24 // step, "loop": ACTIONS[n]["loop"]}
-                if pixel:                                    # the point between the feet, from the top left corner of a frame
-                    info[name]["pivot"] = fit.pivot(n)
+                info[name].update(pivot=fit.pivot(n), character_height=fit.height)      # pivot: between the feet, from the top left corner
                 if a.webp:
                     big = [im.resize((im.width * 4, im.height * 4), Image.NEAREST) for im in ims] if pixel else ims
                     big[0].save(out / f"{a.style}_{name}.webp", save_all=True, append_images=big[1:], duration=1000 * step // 24,
                                 loop=0 if ACTIONS[n]["loop"] else 1, lossless=pixel, quality=88, method=4, disposal=2)
                 if "speed" in ACTIONS[n]:                    # how far the game should move the sprite, so feet do not skate
-                    info[name]["pixels_per_second"] = round(ACTIONS[n]["speed"] * (fit.unit if pixel else ims[0].size[0] / a.scale), 1)
+                    info[name]["pixels_per_second"] = round(ACTIONS[n]["speed"] * fit.unit, 1)
                 if tail:
                     info[name].update(action=n, direction=tail[1:])
                 shown.append([on_color(im, a.background, 640 if len(views) == 1 else 320, pixel) for im in ims])
@@ -298,7 +352,7 @@ def main():
                         g.paste(im, (k % 4 * 320, k // 4 * 320))
                     frames.append(g)
             video(frames, out / f"{a.style}_{n}.mp4", 24 // step, 3 if ACTIONS[n]["loop"] else 1)
-        (out / f"{a.style}_sprites.json").write_text(json.dumps(info, indent=1))
+        (out / f"{a.style}_sprites.json").write_text(json.dumps({**kept, **info}, indent=1))
         c.set_face("idle")
         c.save(out / "character.blend")
         print(json.dumps(info))

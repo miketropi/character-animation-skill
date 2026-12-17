@@ -134,6 +134,8 @@ class ImportedCharacter(Character):
                 mix.inputs[7].default_value = (shade, shade * .97, shade * 1.02, 1)
                 link(mix.outputs[2], em.inputs[0])
                 slot.material = m
+                self.source[m.name] = old.name                 # lit() takes the roughness and the relief from it
+                old.use_fake_user = True
                 f = lambda v: v ** (1 / 2.2)  # noqa: E731    the factors above are for linear light
                 self.looks[m.name] = dict(color=[255 * f(min(max(v, 0), 1)) for v in plain[:3]], image=self._bytes(tex) if tex else None,
                                           uv=next((x.name for x in o.data.uv_layers if x.active_render), None), multiply=True,

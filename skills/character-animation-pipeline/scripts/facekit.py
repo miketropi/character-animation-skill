@@ -22,11 +22,11 @@ import json
 import math
 from pathlib import Path
 
-import cairosvg
 import numpy as np
 from PIL import Image, ImageDraw
 
 import faceplate
+from svgpng import svg2png
 
 UNIT = 195                                                   # the shapes below are drawn for an eye this wide
 NAMES = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "curious_up", "skeptical", "eyeroll", "wink")
@@ -264,7 +264,7 @@ def make(snapshot, spec, out, names=NAMES):
         for i, name in enumerate(("clean",) + tuple(names)):
             art = "" if name == "clean" else face.draw(name)
             svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{n}" height="{n}">{art}</svg>'
-            top = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("RGBA")
+            top = Image.open(io.BytesIO(svg2png(bytestring=svg.encode()))).convert("RGBA")
             full = np.array(Image.alpha_composite(plate, top))
             if name == "idle" and spec.get("keep_idle") and not pixel:
                 full[..., 3] = 0

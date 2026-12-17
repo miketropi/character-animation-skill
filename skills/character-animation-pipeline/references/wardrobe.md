@@ -38,7 +38,7 @@ they are translated for you. Call `surface(origin, direction)` to find the cloth
 `around(center)` gives a whole ring of such points. A scarf with a loose end:
 
 ```python
-from charkit import Vector
+from charkit import Matrix, Vector      # take both from here: mathutils exists only once Blender is loaded
 
 c.material("red", "#c8372d", "#96241d")              # before anything uses the colour
 c.part("neck", "scarf")

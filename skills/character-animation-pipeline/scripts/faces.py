@@ -6,7 +6,8 @@ because anything thinner than one output pixel flickers or disappears after down
 import argparse
 from pathlib import Path
 
-import cairosvg
+from svgpng import svg2png
+
 
 EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink")
 
@@ -73,7 +74,7 @@ def make_all(folder, pixel=False, **colors):
     paths = {}
     for e in EXPRESSIONS:
         paths[e] = folder / f"{'px_' if pixel else ''}{e}.png"
-        cairosvg.svg2png(bytestring=draw(e, pixel=pixel, **colors).encode(), write_to=str(paths[e]),
+        svg2png(bytestring=draw(e, pixel=pixel, **colors).encode(), write_to=str(paths[e]),
                          output_width=1000, output_height=1000)
     return paths
 

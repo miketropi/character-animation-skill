@@ -7,9 +7,10 @@ import io
 import math
 import random
 
-import cairosvg
 import numpy as np
 from PIL import Image
+
+from svgpng import svg2png
 
 TAU = 2 * math.pi
 
@@ -211,7 +212,7 @@ class DrawnFace:
         return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">{"".join(out)}{self.extra}</svg>'
 
     def image(self, *a, **k):
-        return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=self.svg(*a, **k).encode()))).convert("RGBA")
+        return Image.open(io.BytesIO(svg2png(bytestring=self.svg(*a, **k).encode()))).convert("RGBA")
 
 
 class PlateFace:
@@ -235,7 +236,7 @@ class PlateFace:
                 f'{draw_mouth(shape, m, f.ink, lip=f.lip, silent=silent, size=1.3 if self.bold else 1, bold=self.bold)}</g>')
         n = self.plate.size[0]
         svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{n}" height="{n}">{art}</svg>'
-        top = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("RGBA")
+        top = Image.open(io.BytesIO(svg2png(bytestring=svg.encode()))).convert("RGBA")
         out = np.array(Image.alpha_composite(self.plate, top))
         clear = out[..., 3] == 0
         out[clear, :3] = np.asarray(self.plate)[clear, :3]

@@ -4,6 +4,7 @@ They catch broken poses and files, not ugly ones. Still look at the contact shee
 """
 import json
 import math
+import os
 import subprocess
 import sys
 import tempfile
@@ -191,9 +192,50 @@ def check_no_faces():
     assert c.face_image("no such face") is None
 
 
+def check_reruns(folder):
+    """Rendering one action again keeps what is known about the others, in the same colours and the same size."""
+    folder = folder / "again"
+    mine = folder / "mine.py"                                # mathutils before charkit: Blender must already be loaded
+    folder.mkdir()
+    mine.write_text("from mathutils import Matrix\nfrom example_baker import *\n")
+    run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder), "--character", str(mine)]
+    read = lambda: json.loads((folder / "pixel_sprites.json").read_text())  # noqa: E731
+    subprocess.run([*run, "--actions", "idle,wave", "--style", "pixel"], check=True, capture_output=True)
+    old, colors = read(), json.loads((folder / "pixel_palette.json").read_text())["palette_hex"]
+    subprocess.run([*run, "--actions", "jump", "--style", "pixel"], check=True, capture_output=True)
+    new = read()
+    assert set(new) == {"idle", "wave", "jump"} and all(new[k] == old[k] for k in old), "the earlier actions were lost"
+    assert new["jump"]["character_height"] == old["idle"]["character_height"], "the character changed size between runs"
+    assert json.loads((folder / "pixel_palette.json").read_text())["palette_hex"][:len(colors)] == colors, "the colours changed between runs"
+
+
+def check_broken_ffmpeg(folder):
+    """An ffmpeg that cannot start gives a warning and a GIF, not a crash."""
+    folder = folder / "noffmpeg"
+    (folder / "bin").mkdir(parents=True)
+    fake = folder / "bin" / "ffmpeg"
+    fake.write_text("#!/bin/sh\necho 'Library not loaded: libx265.215.dylib' >&2\nexit 134\n")
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{folder / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder), "--actions", "wave"],
+                       check=True, capture_output=True, text=True, env=env)
+    assert (folder / "toon_wave.gif").exists() and (folder / "toon_wave.png").exists() and "libx265" in r.stdout, r.stdout[-500:]
+
+
+def check_3d(folder):
+    """The lit style has soft shading where the flat one has plain colour."""
+    run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--actions", "idle", "--still", "0"]
+    count = []
+    for style in ("toon", "3d"):
+        subprocess.run([*run, "--out", str(folder / style), "--style", style], check=True, capture_output=True)
+        a = np.asarray(Image.open(folder / style / "still_idle_0.png"))
+        count.append(len(np.unique(a.reshape(-1, 3), axis=0)))
+    assert count[1] > 5 * count[0], f"colours in toon and 3d: {count}"
+
+
 def check_render(folder):
     """The command line writes sheets whose size matches the JSON, in both styles and from several sides."""
-    run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder), "--scale", "1.5"]
+    run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder)]
     subprocess.run([*run, "--actions", "idle,jump", "--style", "pixel", "--frame", "128"], check=True, capture_output=True)
     for m in json.loads((folder / "pixel_sprites.json").read_text()).values():
         assert m["frame_width"] == m["frame_height"] == 128, m
@@ -205,8 +247,10 @@ def check_render(folder):
         assert y1 - y0 >= 145 and (name != "idle" or y1 - y0 > .9 * m["frame_height"]), f"{name}: character is small in its frame"
         feet.append(y1 - m["pivot"][1])
     assert abs(feet[0] - feet[1]) <= 2, f"actions do not stand on the same line: {feet}"
+    (folder / "pixel_sprites.json").unlink()                 # otherwise the sheets above stay listed
     subprocess.run([*run, "--actions", "run", "--style", "pixel", "--directions", "4"], check=True, capture_output=True)
-    subprocess.run([*run, "--actions", "jump"], check=True, capture_output=True)
+    said = subprocess.run([*run, "--actions", "jump", "--character", str(ROOT / "scripts" / "example_baker.py")], check=True, capture_output=True, text=True).stdout
+    assert "WARNING" not in said, f"the jump does not fit its frame: {said}"
     for style, count in (("pixel", 4), ("toon", 1)):
         info = json.loads((folder / f"{style}_sprites.json").read_text())
         assert len(info) == count, info.keys()
@@ -220,7 +264,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_no_faces, ()), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_no_faces, ()), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

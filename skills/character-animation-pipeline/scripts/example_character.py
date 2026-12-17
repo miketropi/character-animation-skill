@@ -5,6 +5,7 @@ every item is a separate mesh on the same skeleton, so every action works with e
 """
 import math
 
+# Matrix and Vector come from charkit too. A plain "from mathutils import" works only after Blender (bpy) is loaded.
 from charkit import Character
 
 SKIN = "#f6cfae"

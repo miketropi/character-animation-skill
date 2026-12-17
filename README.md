@@ -31,6 +31,7 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
 - **Makes them talk**: lip sync, faces that follow the emotion in the voice, gestures, camera shots and subtitles
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
+- **Three looks**: flat toon, pixel art, or lit 3D with the model's own textures
 - **Exports** transparent sprite sheets, JSON frame data, MP4 previews and a `.blend` file
 
 ## Works best with Claude
@@ -47,7 +48,7 @@ Quality depends on these, so the skill checks them first and stops to tell you i
 |---|---|
 | [Tripo Studio MCP](https://www.tripo3d.ai/product-doc/studio/mcp/mcp-guide), with a plan that can export models | the 3D model and rig |
 | [ElevenLabs MCP](https://elevenlabs.io/mcp) | anything with speech |
-| Python 3.13 with `bpy` (Blender), ffmpeg, Node.js 18+ | posing, rendering, video |
+| **Python 3.13 or 3.11** (Blender's `bpy` exists for no other version), ffmpeg, Node.js 18+; on a Mac also `brew install cairo` | posing, rendering, video |
 
 ```bash
 claude mcp add --transport http --scope user tripo https://msapi.tripo3d.ai/mcp
@@ -86,18 +87,20 @@ Then ask for something like:
 
 ```bash
 cd skills/character-animation-pipeline
-pip install -r scripts/requirements.txt
+uv venv --python 3.13 .venv && source .venv/bin/activate                  # Windows: .venv\Scripts\activate
+uv pip install -r scripts/requirements.txt
 
 python scripts/render.py --out out                                        # key poses of every action
 python scripts/render.py --out out --actions idle,angry --style toon      # sprites and video
 python scripts/render.py --out out --actions walk,run --directions 8       # top-down game
+python scripts/render.py --out out --actions idle --style 3d              # real light, for generated models
 python scripts/render.py --out out --wardrobe                             # every outfit
 python scripts/render.py --out out --character scripts/example_star_girl.py \
     --actions sit_down,sit_loop --style pixel --wear hair=ponytail,top=bear,bottom=culottes
 python scripts/glb_tool.py inspect model.glb                              # what is really inside a GLB
 ```
 
-`bpy` wheels are tied to a Python version; check [its PyPI page](https://pypi.org/project/bpy/) if the install fails. MP4 output needs `ffmpeg`; without it you get GIFs.
+`No matching distribution found for bpy` means the Python version is wrong. MP4 output needs a working `ffmpeg`; without it you get GIFs.
 
 ## Layout
 
@@ -127,6 +130,7 @@ skills/character-animation-pipeline/
     ├── fastdraw.py              quick flat renderer in C, falls back to Cycles
     ├── example_reporter.py      Pip with a microphone
     ├── pixelate.py              frames to pixel art
+    ├── svgpng.py, media.py      find cairo and ffmpeg, and explain when they are broken
     ├── render.py                command line entry point
     └── glb_tool.py              inspect and merge GLB files
 ```

@@ -18,8 +18,11 @@ import fastdraw
 LUMA = np.sqrt([.3, .59, .11])
 
 
-def find_palette(paths, limit=24, min_distance=14, rarest=2e-4):
-    """Most common colours over the frames, skipping near-duplicates made by antialiasing."""
+def find_palette(paths, limit=24, min_distance=14, rarest=2e-4, seed=()):
+    """Most common colours over the frames, skipping near-duplicates made by antialiasing.
+
+    seed: hex colours that come first, from an earlier run. Up to 16 may be added to them.
+    """
     count = {}
     for p in paths:
         a = np.asarray((p if isinstance(p, Image.Image) else Image.open(p)).convert("RGBA"))
@@ -27,7 +30,8 @@ def find_palette(paths, limit=24, min_distance=14, rarest=2e-4):
         key, n = np.unique(px @ [65536, 256, 1], return_counts=True)
         for k, c in zip(key.tolist(), n.tolist()):
             count[k] = count.get(k, 0) + c
-    total, out = sum(count.values()), []
+    total, out = sum(count.values()), [np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], float) for h in seed]
+    limit = max(limit, len(out) + 16) if out else limit
     for k, n in sorted(count.items(), key=lambda x: -x[1]):
         c = np.array([k >> 16, k >> 8 & 255, k & 255], float)
         if n < total * rarest or len(out) >= limit:

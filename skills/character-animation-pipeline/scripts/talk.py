@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 
 from lipsync import VISEMES, Line  # noqa: E402
+from media import need_ffmpeg  # noqa: E402
 from perform import Blinks, Body, DrawnFace, Mood, PlateFace, feeling_for, line_moods, smooth  # noqa: E402
 
 REACTIONS = {"warm": "warm", "laugh": "happy", "happy": "warm", "excited": "happy", "sad": "worried", "sigh": "worried", "proud": "warm", "surprised": "curious",
@@ -637,6 +638,7 @@ def main():
     ap.add_argument("--threads", type=int, default=0, help=argparse.SUPPRESS)
     a = ap.parse_args()
     scene = Scene(a.scene, a.cell if a.style == "pixel" else 0)
+    need_ffmpeg()                                            # before an hour of rendering, not after it
     out = Path(a.out).resolve()
     if a.plan:
         for s in scene.shots:

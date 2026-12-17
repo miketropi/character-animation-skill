@@ -34,6 +34,16 @@ ordinary resizing would invent blurry in-between ones. The palette is shared by 
   to 14, then 18; `--tall 224` helps a busy outfit more than any palette setting. `scale_head(1.3)` or so in `build` keeps the face readable.
 - Expect a few stray pixels, since the source is 3D. For a hero character, clean key frames by hand.
 
+## 3D
+`--style 3d` renders the model's own textures with a key light, a soft fill and shadows, at 12 fps with a transparent background. The light stays on the
+viewer's side for every direction. Drawn faces from `load_face_decals` are lit too and still change expression; a model without
+them keeps its one painted face, so `surprised` and `angry` look like `idle`. `--size 960` gives larger frames. It is much slower than toon (Blender's path
+tracer: about 3 seconds a frame at 640 px on two cores), so settle the poses in toon first. Films (`talk.py`) have toon and pixel only.
+
+## Frames of toon and 3D
+Standard frames are `--size` (640) square. An action that needs more room, such as a jump, gets a larger frame while the character keeps its size, so the
+others do not shrink. Place every sprite by its `pivot` and scale all by the same factor.
+
 ## Directions
 `--directions 4` or `8` renders every action from each side and adds the direction to the file name: `walk_e` heads right on
 screen, `walk_s` comes toward the viewer, `walk_n` walks away, `walk_w` heads left. With 8, `se` is toward the viewer and right. Use `--elevation 25` to `40` for a top-down game. From high up, hair and hats
@@ -42,12 +52,12 @@ hide the face, so check the `s` view first. A good start is `--directions 4 --el
 ## For a web page or app
 - `--webp` adds a transparent animated WebP per action, ready for an `<img>`. MP4 has no transparency; use it for social media only.
 - For actions that react to a click, use the PNG sheet with CSS `steps()` or a canvas, with the numbers from the JSON.
-- Good defaults: toon, shown at 160 to 240 px, so the 640 px frames stay sharp on any screen.
+- Good defaults: toon, shown at 160 to 240 px, so the 640 px frames stay sharp on any screen. Frames can differ in size, so set one scale factor, not one height.
 
 ## Importing into a game
 - Texture filter: **Point** in Unity, **Nearest** in Godot. Compression off.
 - Scale by whole numbers (2x, 3x, 4x).
-- Take the frame size, columns, frame count, fps and loop flag from `*_sprites.json`.
+- Take the frame size, columns, frame count, fps and loop flag from `*_sprites.json`. Rendering one action again updates only its entry.
 - In Godot: AnimatedSprite2D, new SpriteFrames, one animation per sheet, "Add frames from sprite sheet" with `columns` and
   `rows`, then set the fps and loop from the JSON. Skip the empty cells after the last frame.
 - Move the sprite `pixels_per_second` (walk and run) times your display scale, so the feet do not skate.

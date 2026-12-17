@@ -6,10 +6,10 @@ see the licence section of the README. To start your own character, copy example
 import math
 from pathlib import Path
 
-import cairosvg
 import numpy as np
 
 from charkit import Character, Vector       # charkit loads bpy, which provides mathutils
+from svgpng import svg2png
 
 WARDROBE = {
     "hair": ["pigtails", "loose", "ponytail"],
@@ -24,7 +24,7 @@ SKIN, INK, LIP = "#f8dcc4", "#0a0a0a", "#8f3a2c"
 
 def _png(body, path):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">{body}</svg>'
-    cairosvg.svg2png(bytestring=svg.encode(), write_to=str(path), output_width=1000, output_height=1000)
+    svg2png(bytestring=svg.encode(), write_to=str(path), output_width=1000, output_height=1000)
     return path
 
 

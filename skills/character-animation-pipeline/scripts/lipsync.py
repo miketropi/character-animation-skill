@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from media import need_ffmpeg
+
 RATE = 16000
 
 # width, opening, roundness, upper teeth, tongue; all 0 to 1, width 1 is the resting mouth
@@ -123,6 +125,7 @@ def shapes(words, lang):
 # ------------------------------------------------------------ a whole line
 
 def load_audio(path):
+    need_ffmpeg()
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
                          check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.float32)

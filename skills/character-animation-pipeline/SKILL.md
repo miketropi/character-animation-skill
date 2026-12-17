@@ -1,10 +1,10 @@
 ---
 name: character-animation-pipeline
-description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon or pixel art. Covers the reference picture, an AI 3D model and rig (Tripo via MCP), drawn faces, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
+description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon, pixel art or a lit 3D look. Covers the reference picture, an AI 3D model and rig (Tripo via MCP), drawn faces, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
 license: MIT, except the Star Girl character (see NOTICE.md)
-compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy on Python 3.13 or 3.11), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
+compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES Python 3.13 or 3.11 exactly, the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Character animation pipeline
@@ -35,7 +35,7 @@ python scripts/doctor.py --talk --lang vi # anything with speech; give the langu
 | Needed | For | Check |
 |---|---|---|
 | **Tripo MCP**, on a plan that can export | the 3D model and its rig | its tools are in this session, such as `tripo_multiview_to_model` and `tripo_export_model`. Search deferred tools too |
-| **Blender** (`bpy`), ffmpeg, Node.js | posing, rendering, opening Tripo's files | `doctor.py` |
+| **Python 3.13 or 3.11** (no other version has Blender), **Blender** (`bpy`), ffmpeg, Node.js | posing, rendering, opening Tripo's files | `doctor.py` |
 | **A front picture of the character** | the model is only as good as this picture | the user's own, or an image-generation tool in this session |
 | **ElevenLabs MCP** and the `voice-performance` skill | every job with speech | its tools are in this session, such as `creative_generate_speech` |
 
@@ -64,7 +64,7 @@ it to the user. Show your own best version, not the first one. A wrong proportio
 full re-render of every action at gate 4. If nobody can answer at a gate, keep the picture to show later and go on.
 
 ### 1. Brief
-Collect the reference or idea, the personality, the list of actions, the target (game, web, video) and the look (toon or pixel).
+Collect the reference or idea, the personality, the list of actions, the target (game, web, video) and the look (toon, pixel, or 3d: the model's own textures with real light).
 Ask for what is missing in one message. The target decides the output: a game gets sprite sheets (pixel or toon; ask whether the engine needs a fixed frame size), a web page or app
 gets `--webp` with transparency, a video gets the film route. If the reference shows
 someone else's character, say once that they need the artist's permission to publish or sell it, then carry on.
@@ -73,8 +73,9 @@ Say what will be bought (picture, views, model, rig, export, voices) and get a y
 route: a simple character still needs a good model and a drawn face.
 
 ### 2. Reference picture (gate 1)
-One character, front view, A-pose, plain white background, whole feet, no bag or prop. From the user's art: redraw the pose with an
-image tool, keeping the design. From an idea: generate it. Then get the other sides with `tripo_generate_multiview_images` and look at
+One character, front view, A-pose, plain white background, whole feet, no bag or prop. **A sheet that already has separate
+front, side and back views** on a plain background needs no redrawing: cut it into one picture per view and go straight to the model (`references/tripo.md`, step 3).
+From other art: redraw the pose with an image tool, keeping the design. From an idea: generate it. Then get the other sides with `tripo_generate_multiview_images` and look at
 all of them. The user approves this picture and the views, because the model is paid for next. Arms must be clear of the body and hands out of pockets: an arm fused to the torso cannot be rigged.
 
 ### 3. Model, rig and face (gate 2)
@@ -130,11 +131,12 @@ in the toon or the pixel style. Watch the draft against the film list in
   draw bolder faces for the pixel version.
 - **Blender says a required extension is missing** when opening a downloaded GLB. Run `scripts/prepare_glb.mjs` on it.
 - **Trousers look like a skirt** in flat or tiny renders. Make the far leg a tone darker.
-- **Colours differ between sheets in pixel art.** Each run picks its own palette. Render all actions in one run.
+- **Colours differ between sheets in pixel art.** A later run in the same `--out` folder keeps the colours of the earlier one as
+  long as the outfit and the colour settings are the same. Otherwise render all actions in one run.
 - **An arm is hidden.** The default camera shows the character's right side, and `wave` and `wink` use the left hand.
   `--azimuth 20` shows the other side.
-- **The character is cut off mid-jump.** `render.py` warns when a toon frame touches the border. Raise `--scale`;
-  `jump` and tall hats need about 1.5. Pixel frames fit themselves.
+- **The character is cut off mid-jump.** It should not happen: every action gets a frame large enough for all its poses, at one
+  size of character. `--scale` only sets the standard frame. Line the sprites up by `pivot`, not by the frame's centre.
 - **Pixel art lost its detail.** The character has too few pixels or colours. Raise `--tall` (224), then `--colors`, and avoid
   `--frame` unless the game needs it.
 - **Loops jump.** The first and last key must be the same pose, and any sine in the layer must complete whole cycles.

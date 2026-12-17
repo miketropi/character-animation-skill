@@ -3,3 +3,4 @@ __pycache__/
 out/
 *.blend1
 .DS_Store
+.venv/

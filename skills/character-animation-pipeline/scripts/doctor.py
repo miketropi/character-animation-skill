@@ -59,8 +59,10 @@ def check_python():
 def check_modules():
     fix = f'"{sys.executable}" -m pip install -r "{HERE / "requirements.txt"}"'
     ready = True
+    sys_path = f"import sys; sys.path.insert(0, {str(HERE)!r}); "
     for module, what in (("numpy", "arrays"), ("PIL", "pictures"), ("cairosvg", "drawn faces"), ("cv2", "film backgrounds"), ("bpy", "Blender")):
-        r = run([sys.executable, "-c", f"import {module} as m; print(getattr(getattr(m, 'app', m), 'version_string', getattr(m, '__version__', '')))"], 120)
+        first = sys_path + "import svgpng; svgpng.load(); " if module == "cairosvg" else ""      # finds Homebrew's cairo on a Mac
+        r = run([sys.executable, "-c", first + f"import {module} as m; print(getattr(getattr(m, 'app', m), 'version_string', getattr(m, '__version__', '')))"], 120)
         if r and r.returncode == 0:
             add("ok", f"{module} ({what})", (r.stdout.strip().splitlines() or [""])[-1])
             continue
@@ -77,7 +79,8 @@ def check_programs():
     r = run(["ffmpeg", "-hide_banner", "-encoders"])
     how = install_hint("sudo apt install ffmpeg", "brew install ffmpeg", "winget install ffmpeg")
     if not r or r.returncode:
-        add("MISSING", "ffmpeg", "needed for every video and for reading audio", how)
+        why = (r.stderr.strip().splitlines() or [""])[0][:200] if r else "needed for every video and for reading audio"
+        add("MISSING", "ffmpeg", f"it is installed but does not start: {why}" if r else why, how.replace("brew install", "brew reinstall") if r else how)
     elif "libx264" not in r.stdout:
         add("MISSING", "ffmpeg with H.264", "this build has no libx264", how)
     else:

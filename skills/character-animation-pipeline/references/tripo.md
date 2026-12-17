@@ -6,6 +6,8 @@ session offers, because names, plans and prices change.
 ## Before spending credits
 - **Ask before each spend that depends on a picture**: the user approves the reference and the four views before the model is made from
   them. Prices are not always reported by the tools; say so rather than guess a number.
+- **What a character costs**: one multiview model task, one rig task and one export task. Add one image task if the views must be generated, and
+  one per retargeted motion. The hand-made actions here cost nothing.
 - Check that the plan allows **model export** through MCP. In our tests a Free account could generate and rig but not
   export, so the credits were spent and the mesh stayed out of reach. A Pro account exported a rigged GLB.
 - Model files, previews and uploads can sit on different hosts. If the workspace blocks outbound traffic, find out
@@ -18,7 +20,12 @@ session offers, because names, plans and prices change.
    Remove bags and props, and erase every trace of them. A leftover bit of strap came back as a scarf.
 2. **Upload**: `tripo_create_image_upload_grant` with the exact byte size, then HTTP PUT the file with the returned
    headers. Use the `object_key`, never the URL.
-3. **Views and model**: from one good front picture, `tripo_generate_multiview_images` draws the other sides. Look at
+3. **Views and model**. *The sheet already shows the character from the front, side and back?* Then skip the view generation: cut out one picture per
+   view (same height, plain background, no labels) and send them straight to `tripo_multiview_to_model`. The artist's own views beat guessed
+   ones. This worked for a flat-colour anime sheet: hair, bow, glasses, tie and shoes survived, with arms and legs separate. Leave a 3/4 view out: the
+   tool takes front plus at least one of left, back and right. It does not say whose left is meant, so check one-sided details (a bag, a
+   parting) in the preview, and say so to the user if they came out mirrored.
+   *Only one good front picture?* Then `tripo_generate_multiview_images` draws the other sides. Look at
    all four, paint out mistakes, then call `tripo_multiview_to_model`. The sides are a guess, so show them to the user.
    Start with the plain texture settings. One run with detailed texture, delight and a face limit failed without a
    reason, and the same views worked with plain settings.
