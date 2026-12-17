@@ -108,6 +108,10 @@ skills/character-animation-pipeline/
 - No cloth simulation, so skirts and long coats are not a good fit
 - Toon materials are for rendering; a real-time 3D engine needs its own shader
 
+## Support
+
+If this skill helped you, you can [buy me a coffee ☕](https://buymeacoffee.com/mikebeplusu). Thank you!
+
 ## License
 
 The code and the sample characters Pip and Biscuit are released under the [MIT License](LICENSE).
