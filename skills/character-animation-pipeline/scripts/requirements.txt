@@ -1,0 +1,4 @@
+bpy>=4.2
+numpy
+pillow>=10
+cairosvg

@@ -1,0 +1,505 @@
+"""charkit: build, pose and render flat-shaded characters in Blender from plain Python.
+
+Run with the `bpy` module (pip install bpy) or inside Blender (blender -b -P script.py).
+Conventions: the character is about 1 unit tall, stands on z=0, faces +X, and its LEFT side is +Y.
+"""
+import math
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+# ---------------------------------------------------------------- scene and skeleton
+
+LEFT_BONES = [  # name, parent, head, tail ("L_" is mirrored to "R_")
+    ("Thigh", "Hip", (0, .042, .42), (0, .046, .24)),
+    ("Calf", "L_Thigh", (0, .046, .24), (0, .05, .06)),
+    ("Foot", "L_Calf", (0, .05, .06), (.07, .056, .02)),
+    ("Clavicle", "Spine2", (0, .015, .655), (0, .05, .65)),
+    ("Upperarm", "L_Clavicle", (0, .05, .65), (-.004, .112, .588)),
+    ("Forearm", "L_Upperarm", (-.004, .112, .588), (-.004, .176, .524)),
+    ("Hand", "L_Forearm", (-.004, .176, .524), (-.004, .2, .498)),
+]
+CENTER_BONES = [
+    ("Root", None, (0, 0, 0), (.1, 0, 0)),
+    ("Hip", "Root", (0, 0, .42), (0, 0, .47)),
+    ("Spine1", "Hip", (0, 0, .47), (0, 0, .56)),
+    ("Spine2", "Spine1", (0, 0, .56), (0, 0, .66)),
+    ("Neck", "Spine2", (0, 0, .66), (0, 0, .71)),
+    ("Head", "Neck", (0, 0, .71), (0, 0, .95)),
+]
+
+
+def lin(hex_color):
+    """sRGB hex -> linear RGBA, so flat colours render as exactly the hex you typed."""
+    h = hex_color.lstrip("#")
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c) + (1,)
+
+
+def smooth(t):
+    t = min(max(t, 0), 1)
+    return t * t * (3 - 2 * t)
+
+
+class Character:
+    """Owns the armature, the materials and every mesh part, grouped into wardrobe slots."""
+
+    def __init__(self, extra_bones=()):
+        """extra_bones: (name, parent, head, tail) for anything that should swing: hair, ears, tails."""
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.scene = bpy.context.scene
+        data = bpy.data.armatures.new("Rig")
+        self.arm = bpy.data.objects.new("Rig", data)
+        self.scene.collection.objects.link(self.arm)
+        bpy.context.view_layer.objects.active = self.arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        rows = list(CENTER_BONES)
+        for side, sign in (("L", 1), ("R", -1)):
+            for name, parent, head, tail in LEFT_BONES:
+                rows.append((f"{side}_{name}", parent.replace("L_", f"{side}_"),
+                             (head[0], sign * head[1], head[2]), (tail[0], sign * tail[1], tail[2])))
+        rows += list(extra_bones)
+        for name, parent, head, tail in rows:
+            b = data.edit_bones.new(name)
+            b.head, b.tail = head, tail
+            b.parent = data.edit_bones[parent] if parent else None
+        bpy.ops.object.mode_set(mode="OBJECT")
+        self.bones = data.bones
+        self.rest = {b.name: b.matrix_local.copy() for b in data.bones}
+        self.parent = {b.name: b.parent.name if b.parent else None for b in data.bones}
+        self.order = []
+
+        def walk(b):
+            self.order.append(b.name)
+            for c in b.children:
+                walk(c)
+        for b in data.bones:
+            if not b.parent:
+                walk(b)
+        self.extra = [r[0] for r in extra_bones]
+        self.mats, self.faces, self.slots, self._tag = {}, {}, {}, ("base", "body")
+        self._render_setup()
+
+    def joint(self, name):
+        return self.rest[name].translation.copy()
+
+    # ------------------------------------------------------------ materials
+
+    def material(self, name, color, shade=None, rim=None, image=None, mask=None, shade_at=-.1, rim_at=.75):
+        """Flat emission colour, plus optional hard shadow band, edge tone, or image (the face).
+
+        mask: PNG whose alpha cuts holes, for crisp shapes such as a fringe. Needs a uv function on the mesh.
+        """
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nodes, link = m.node_tree.nodes, m.node_tree.links.new
+        nodes.clear()
+        out, em = nodes.new("ShaderNodeOutputMaterial"), nodes.new("ShaderNodeEmission")
+        em.inputs[0].default_value = lin(color)
+        link(em.outputs[0], out.inputs[0])
+        cur = None
+
+        def mix(top, mask):
+            nonlocal cur
+            x = nodes.new("ShaderNodeMix")
+            x.data_type = "RGBA"
+            link(mask, x.inputs[0])
+            if cur is None:
+                x.inputs[6].default_value = lin(color)
+            else:
+                link(cur, x.inputs[6])
+            x.inputs[7].default_value = lin(top)
+            cur = x.outputs[2]
+
+        if image:
+            t = nodes.new("ShaderNodeTexImage")
+            t.name = "FACE"
+            t.image = bpy.data.images.load(str(image), check_existing=True)
+            cur = t.outputs[0]
+        if shade:
+            g, d = nodes.new("ShaderNodeNewGeometry"), nodes.new("ShaderNodeVectorMath")
+            d.operation = "DOT_PRODUCT"
+            d.inputs[1].default_value = Vector((.55, -.55, .6)).normalized()
+            link(g.outputs["Normal"], d.inputs[0])
+            c = nodes.new("ShaderNodeMath")
+            c.operation, c.inputs[1].default_value = "LESS_THAN", shade_at
+            link(d.outputs["Value"], c.inputs[0])
+            mix(shade, c.outputs[0])
+        if rim:
+            w, c = nodes.new("ShaderNodeLayerWeight"), nodes.new("ShaderNodeMath")
+            c.operation, c.inputs[1].default_value = "GREATER_THAN", rim_at
+            link(w.outputs["Facing"], c.inputs[0])
+            mix(rim, c.outputs[0])
+        if cur is not None:
+            link(cur, em.inputs[0])
+        if mask:
+            t, clear, x = (nodes.new(f"ShaderNode{k}") for k in ("TexImage", "BsdfTransparent", "MixShader"))
+            t.image = bpy.data.images.load(str(mask), check_existing=True)
+            link(t.outputs["Alpha"], x.inputs[0])
+            link(clear.outputs[0], x.inputs[1])
+            link(em.outputs[0], x.inputs[2])
+            link(x.outputs[0], out.inputs[0])
+        self.mats[name] = m
+        return m
+
+    def load_faces(self, paths):
+        """paths: {expression: png}. The first one becomes the material named 'face'."""
+        self.faces = {k: bpy.data.images.load(str(p), check_existing=True) for k, p in paths.items()}
+        self.material("face", "#ffffff", image=next(iter(paths.values())))
+
+    def set_face(self, name):
+        self.mats["face"].node_tree.nodes["FACE"].image = self.faces[name]
+
+    # ------------------------------------------------------------ meshes
+
+    def part(self, slot, item):
+        """Following meshes belong to wardrobe slot `slot`, item `item`. Slot 'base' is always worn."""
+        self._tag = (slot, item)
+
+    def mesh(self, name, verts, faces, mat, weights, uv=None, smooth_shade=True):
+        """weights: a bone name, or a function(vertex) -> {bone: weight}. uv: function(vertex) -> (u, v)."""
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([tuple(v) for v in verts], [], faces)
+        o = bpy.data.objects.new(name, me)
+        self.scene.collection.objects.link(o)
+        me.materials.append(self.mats[mat])
+        me.polygons.foreach_set("use_smooth", [smooth_shade] * len(me.polygons))
+        if uv:
+            layer = me.uv_layers.new()
+            for lp in me.loops:
+                layer.data[lp.index].uv = uv(me.vertices[lp.vertex_index].co)
+        for i, v in enumerate(me.vertices):
+            for bone, w in (weights(v.co) if callable(weights) else {weights: 1}).items():
+                if w > 0:
+                    if bone not in self.rest:
+                        raise KeyError(f"mesh {name!r} is weighted to unknown bone {bone!r}")
+                    g = o.vertex_groups.get(bone) or o.vertex_groups.new(name=bone)
+                    g.add([i], w, "REPLACE")
+        o.parent = self.arm
+        o.modifiers.new("Armature", "ARMATURE").object = self.arm
+        self.slots.setdefault(self._tag[0], {}).setdefault(self._tag[1], []).append(o)
+        return o
+
+    @staticmethod
+    def _rings(rings, caps=True):
+        n = len(rings[0])
+        verts = [v for r in rings for v in r]
+        faces = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i)
+                 for k in range(len(rings) - 1) for i in range(n)]
+        if caps:
+            faces += [tuple(range(n))[::-1], tuple(range((len(rings) - 1) * n, len(rings) * n))]
+        return verts, faces
+
+    def ball(self, name, center, radii, mat, weights, uv=None, rot=None, n=36, keep=None):
+        """Ellipsoid. keep(point) -> bool cuts it open, e.g. a hair cap with a fringe (use n=120 for a clean edge)."""
+        c, rot = Vector(center), rot or Matrix.Identity(3)
+        radii = (radii,) * 3 if isinstance(radii, (int, float)) else radii
+        rings = [[c + rot @ Vector((radii[0] * math.sin(p) * math.cos(q), radii[1] * math.sin(p) * math.sin(q),
+                                    radii[2] * math.cos(p))) for q in np.linspace(0, 2 * math.pi, n, endpoint=False)]
+                 for p in np.linspace(.02, math.pi - .02, n // 2)]
+        verts, faces = self._rings(rings)
+        if keep:
+            faces = [f for f in faces if keep(sum((verts[i] for i in f), Vector()) / len(f))]
+        return self.mesh(name, verts, faces, mat, weights, uv)
+
+    def tube(self, name, points, radii, mat, weights, n=28, sub=8, caps=True):
+        """Smooth tube through points. Each radius is r or (r_front_back, r_side). Limbs, torsos, hair, straps."""
+        pts = [Vector(p) for p in points]
+        rad = [r if isinstance(r, tuple) else (r, r) for r in radii]
+        last, centers, rs = len(pts) - 1, [], []
+        for k in range(last):
+            a, b, c, d = pts[max(k - 1, 0)], pts[k], pts[k + 1], pts[min(k + 2, last)]
+            for s in range(sub + (k == last - 1)):
+                t = s / sub
+                centers.append(.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t
+                                     + (3 * b - a - 3 * c + d) * t ** 3))
+                u = smooth(t)
+                rs.append([rad[k][j] * (1 - u) + rad[k + 1][j] * u for j in (0, 1)])
+        rings = []
+        for k, c in enumerate(centers):
+            t = (centers[min(k + 1, len(centers) - 1)] - centers[max(k - 1, 0)]).normalized()
+            front = Vector((1, 0, 0)) - t * t.x
+            if front.length < .2:
+                front = Vector((0, 0, 1)) - t * t.z
+            front.normalize()
+            side = t.cross(front)
+            rings.append([c + front * math.cos(q) * rs[k][0] + side * math.sin(q) * rs[k][1]
+                          for q in np.linspace(0, 2 * math.pi, n, endpoint=False)])
+        return self.mesh(name, *self._rings(rings, caps), mat, weights)
+
+    @staticmethod
+    def by_height(*keys):
+        """Weights that blend down a limb: by_height((.47,'Hip'), (.40,'L_Thigh'), ...), highest first."""
+        def f(v):
+            if v[2] >= keys[0][0]:
+                return {keys[0][1]: 1}
+            for (a, ba), (b, bb) in zip(keys, keys[1:]):
+                if v[2] >= b:
+                    t = smooth((a - v[2]) / (a - b))
+                    return {ba: 1 - t, bb: t} if ba != bb else {ba: 1}
+            return {keys[-1][1]: 1}
+        return f
+
+    def arm_weights(self, side):
+        """Weights for a sleeve or bare arm running shoulder -> wrist."""
+        s, e, h = (self.joint(f"{side}_{n}") for n in ("Upperarm", "Forearm", "Hand"))
+        axis, length = (h - s).normalized(), (h - s).length
+        elbow = (e - s).dot(axis) / length
+
+        def f(v):
+            t = (Vector(v) - s).dot(axis) / length
+            a, k = smooth((t - elbow + .17) / .34), smooth((t + .1) / .28)
+            return {f"{side}_Clavicle": 1 - k, f"{side}_Upperarm": k * (1 - a), f"{side}_Forearm": k * a}
+        return f
+
+    def scale_head(self, k, pivot=(0, 0, .8)):
+        """Resize everything that follows only the head, including its swinging parts. Call it last."""
+        own, pivot = {"Head", *[n for n in self.extra if self.parent[n] == "Head"]}, Vector(pivot)
+        for items in self.slots.values():
+            for o in (o for objs in items.values() for o in objs):
+                if {g.name for g in o.vertex_groups} <= own:
+                    for v in o.data.vertices:
+                        v.co = pivot + (v.co - pivot) * k
+
+    def wear(self, **choice):
+        """wear(hair='bob', top='hoodie', bag=None): show one item per slot and hide the rest."""
+        for slot, items in self.slots.items():
+            if slot != "base" and slot not in choice:
+                choice[slot] = next(iter(items))
+            for item, objs in items.items():
+                for o in objs:
+                    o.hide_render = o.hide_viewport = not (slot == "base" or choice[slot] == item)
+        for slot, item in choice.items():
+            if item is not None and item not in self.slots.get(slot, {}):
+                raise KeyError(f"no item {item!r} in slot {slot!r}; have {list(self.slots.get(slot, {}))}")
+
+    # ------------------------------------------------------------ animation
+
+    REST_POSE = dict(
+        hip=(0, 0, 0),            # offset of the hips from standing: forward, left, up
+        lean=0, curl=0,           # degrees: whole-torso lean, and spine bend; + is forward
+        head=(0, 0, 0),           # degrees: nod down, turn left, tilt
+        foot_l=(0, .05, .06, 0), foot_r=(0, -.05, .06, 0),          # ankle x, y, z in world space, toe-up degrees
+        hand_l=(.015, .075, -.16), hand_r=(.015, -.075, -.16),      # wrist relative to its shoulder
+    )
+
+    def animate(self, name, keys, length, loop=False, layer=None, spring=9.0, fps=24):
+        """Bake an action. keys: {frame: {channel: value}}; unspecified channels are at REST_POSE.
+
+        layer(frame, pose) may return a changed pose, for breathing and fidgets on top of the keys.
+        For loops, give key 0 and key `length` the same pose and use whole sine cycles in layer.
+        """
+        frames = sorted(keys)
+        names = list(self.REST_POSE)
+        flat = []
+        for f in frames:
+            unknown = set(keys[f]) - set(names)
+            if unknown:
+                raise KeyError(f"unknown pose channels {unknown}; use {names}")
+            p = {**self.REST_POSE, **keys[f]}
+            flat.append(np.concatenate([np.atleast_1d(np.array(p[n], float)) for n in names]))
+        flat = np.array(flat)
+        sizes = [np.size(self.REST_POSE[n]) for n in names]
+
+        def slope(j):
+            if loop and j in (0, len(frames) - 1) and len(frames) > 2:
+                d0 = (flat[-1] - flat[-2]) / (frames[-1] - frames[-2])
+                d1 = (flat[1] - flat[0]) / (frames[1] - frames[0])
+            elif j in (0, len(frames) - 1):
+                return flat[0] * 0
+            else:
+                d0 = (flat[j] - flat[j - 1]) / (frames[j] - frames[j - 1])
+                d1 = (flat[j + 1] - flat[j]) / (frames[j + 1] - frames[j])
+            total = np.where(d0 + d1 == 0, 1, d0 + d1)
+            return np.where(d0 * d1 > 0, 2 * d0 * d1 / total, 0)   # monotone: never overshoots a key
+
+        def sample(f):
+            if f <= frames[0] or len(frames) == 1:
+                v = flat[0]
+            elif f >= frames[-1]:
+                v = flat[-1]
+            else:
+                i = max(k for k, x in enumerate(frames) if x <= f)
+                h = frames[i + 1] - frames[i]
+                t = (f - frames[i]) / h
+                v = ((2 * t ** 3 - 3 * t * t + 1) * flat[i] + (t ** 3 - 2 * t * t + t) * slope(i) * h
+                     + (-2 * t ** 3 + 3 * t * t) * flat[i + 1] + (t ** 3 - t * t) * slope(i + 1) * h)
+            pose, at = {}, 0
+            for n, s in zip(names, sizes):
+                pose[n] = float(v[at]) if s == 1 else tuple(float(x) for x in v[at:at + s])
+                at += s
+            return layer(f, pose) if layer else pose
+
+        solved = [self._solve(sample(f)) for f in range(length + 1)]
+        self._swing(solved, loop, spring, fps)
+        act = bpy.data.actions.new(name)
+        act.use_fake_user = True
+        self.arm.animation_data_create()
+        self.arm.animation_data.action = act
+        prev = {}
+        for f, mats in enumerate(solved):
+            for n in self.order:
+                p, pb = self.parent[n], self.arm.pose.bones[n]
+                local = self.rest[p].inverted() @ self.rest[n] if p else self.rest[n]
+                basis = local.inverted() @ (mats[p].inverted() @ mats[n] if p else mats[n])
+                loc, q, _ = basis.decompose()
+                if n in prev and prev[n].dot(q) < 0:
+                    q.negate()
+                prev[n] = q
+                pb.rotation_mode, pb.rotation_quaternion, pb.location = "QUATERNION", q, loc
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+                pb.keyframe_insert("location", frame=f)
+        return act
+
+    def use(self, action_name):
+        act = bpy.data.actions[action_name]
+        self.arm.animation_data_create()
+        self.arm.animation_data.action = act
+        if getattr(act, "slots", None):          # Blender 4.4+
+            self.arm.animation_data.action_slot = act.slots[0]
+
+    @staticmethod
+    def _ik(a, target, l1, l2, pole):
+        """Two-bone IK. Returns the middle joint and the reachable end point."""
+        v = target - a
+        d = max(min(v.length, (l1 + l2) * .999), abs(l1 - l2) * 1.001 + 1e-6)
+        v.normalize()
+        c = max(-1, min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
+        p = (pole - v * pole.dot(v)).normalized()
+        return a + v * l1 * c + p * l1 * math.sqrt(1 - c * c), a + v * d
+
+    def _solve(self, pose):
+        rad = math.radians
+        ry, rz, rx = (lambda d, ax=ax: Matrix.Rotation(rad(d), 3, ax) for ax in "YZX")
+
+        def about(pos, rot, pivot, base):
+            return Matrix.Translation(pos) @ rot.to_4x4() @ Matrix.Translation(-pivot) @ base
+
+        def basis(d, side):
+            d = d.normalized()
+            side = (side - d * side.dot(d)).normalized()
+            return Matrix((d, side, d.cross(side))).transposed()
+
+        nod, turn, tilt = pose["head"]
+        lean, curl = pose["lean"], pose["curl"]
+        extra = {"Spine1": ry(curl * .5), "Spine2": ry(curl * .5 - lean * .15), "Neck": ry(nod * .3),
+                 "Head": rz(turn) @ rx(tilt) @ ry(nod * .7 - lean * .45 - curl * .6)}
+        hip = self.joint("Hip")
+        out, preset = {}, {"Hip": about(hip + Vector(pose["hip"]), ry(lean), hip, self.rest["Hip"])}
+        for n in self.order:
+            p = self.parent[n]
+            base = out[p] @ self.rest[p].inverted() @ self.rest[n] if p else self.rest[n].copy()
+            pos = base.translation.copy()
+            if n in preset:
+                out[n] = preset[n]
+                continue
+            if n in extra:
+                out[n] = about(pos, extra[n], pos, base)
+                continue
+            s, sign = n[0], 1 if n.startswith("L_") else -1
+            if n.endswith("_Thigh"):
+                knee0, foot0 = self.joint(f"{s}_Calf"), self.joint(f"{s}_Foot")
+                x, y, z, up = pose["foot_l" if s == "L" else "foot_r"]
+                knee, ankle = self._ik(pos, Vector((x, y, z)), (knee0 - self.joint(n)).length,
+                                       (foot0 - knee0).length, Vector((1, sign * .12, .55)))
+                side = Vector((0, 1, 0))
+                r1 = basis(knee - pos, side) @ basis(knee0 - self.joint(n), side).transposed()
+                r2 = basis(ankle - knee, side) @ basis(foot0 - knee0, side).transposed()
+                out[n] = about(pos, r1, self.joint(n), self.rest[n])
+                preset[f"{s}_Calf"] = about(knee, r2, knee0, self.rest[f"{s}_Calf"])
+                preset[f"{s}_Foot"] = about(ankle, rz(sign * 6) @ ry(-up), foot0, self.rest[f"{s}_Foot"])
+            elif n.endswith("_Upperarm"):
+                elbow0, hand0 = self.joint(f"{s}_Forearm"), self.joint(f"{s}_Hand")
+                target = pos + Vector(pose["hand_l" if s == "L" else "hand_r"])
+                elbow, hand = self._ik(pos, target, (elbow0 - self.joint(n)).length, (hand0 - elbow0).length,
+                                       Vector((-.4, sign, -.2)))
+                r1 = (elbow0 - self.joint(n)).rotation_difference(elbow - pos).to_matrix()
+                r2 = (hand0 - elbow0).rotation_difference(hand - elbow).to_matrix()
+                out[n] = about(pos, r1, self.joint(n), self.rest[n])
+                preset[f"{s}_Forearm"] = about(elbow, r2, elbow0, self.rest[f"{s}_Forearm"])
+            else:
+                out[n] = base
+        return out
+
+    def _swing(self, solved, loop, strength, fps):
+        """Damped spring on the extra bones, driven by how their root accelerates."""
+        count = len(solved) - 1
+        for n in self.extra:
+            p = self.parent[n]
+            local = self.rest[p].inverted() @ self.rest[n]
+            tip = [(m[p] @ local).translation + (m[p].to_3x3() @ self.rest[p].to_3x3().inverted()) @ Vector((0, 0, .04))
+                   for m in solved]
+            acc = []
+            for i in range(count + 1):
+                if loop:
+                    a, b, c = tip[(i - 1) % count], tip[i % count], tip[(i + 1) % count]
+                else:
+                    a, b, c = tip[max(i - 1, 0)], tip[i], tip[min(i + 1, count)]
+                acc.append((c - 2 * b + a) * fps * fps)
+            side = 1 if self.joint(n).y > .01 else -1 if self.joint(n).y < -.01 else 0
+            x = v = Vector((0, 0, 0))
+            angles = []
+            for _ in range(3 if loop else 1):            # loops: run until the swing is periodic
+                angles = []
+                for a in acc:
+                    for _ in range(4):
+                        v = v + (-420 * x - 11 * v - strength * a) / (4 * fps)
+                        x = x + v / (4 * fps)
+                    angles.append(x.copy())
+            if loop:
+                angles[-1] = angles[0]
+            for m, a in zip(solved, angles):
+                fwd = max(-35, min(35, math.degrees(a.x)))
+                roll = max(-38, min(38, math.degrees(a.z) * side - math.degrees(a.y)))
+                base = m[p] @ local
+                pos = base.translation.copy()
+                rot = Matrix.Rotation(math.radians(roll), 3, "X") @ Matrix.Rotation(math.radians(fwd), 3, "Y")
+                m[n] = Matrix.Translation(pos) @ rot.to_4x4() @ Matrix.Translation(-pos) @ base
+
+    # ------------------------------------------------------------ rendering
+
+    def _render_setup(self):
+        s = self.scene
+        s.render.engine = "CYCLES"               # works headless without a GPU; emission needs no bounces
+        s.cycles.device, s.cycles.samples, s.cycles.max_bounces = "CPU", 12, 0
+        s.cycles.use_denoising = False
+        s.render.film_transparent = True
+        s.view_settings.view_transform = "Standard"
+        s.render.image_settings.file_format, s.render.image_settings.color_mode = "PNG", "RGBA"
+        s.render.use_persistent_data = True
+        s.render.fps = 24
+        self.cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+        self.cam.data.type = "ORTHO"
+        s.collection.objects.link(self.cam)
+        s.camera = self.cam
+
+    def view(self, azimuth=-28, elevation=4, scale=1.3, at=(0, 0, .56), size=640):
+        """azimuth 0 looks at the face, negative shows more of the character's right side."""
+        a, e = math.radians(azimuth), math.radians(elevation)
+        d = Vector((math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)))
+        self.cam.location = Vector(at) + d * 4
+        self.cam.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+        self.cam.data.ortho_scale = scale
+        self.scene.render.resolution_x = self.scene.render.resolution_y = size
+
+    def shot(self, frame, path, face=None):
+        self.scene.frame_set(int(frame))
+        if face:
+            self.set_face(face)
+        self.scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+
+    def save(self, path):
+        for slot, items in self.slots.items():
+            for item, objs in items.items():
+                c = bpy.data.collections.get(f"{slot}:{item}") or bpy.data.collections.new(f"{slot}:{item}")
+                if c.name not in self.scene.collection.children:
+                    self.scene.collection.children.link(c)
+                for o in objs:
+                    if o.name not in c.objects:
+                        c.objects.link(o)
+                    if o.name in self.scene.collection.objects:
+                        self.scene.collection.objects.unlink(o)
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=True)

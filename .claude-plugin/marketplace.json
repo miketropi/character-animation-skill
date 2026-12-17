@@ -1,0 +1,13 @@
+{
+  "name": "character-animation-skill",
+  "owner": { "name": "miketropi" },
+  "plugins": [
+    {
+      "name": "character-animation",
+      "description": "Design, rig, animate and dress characters in 3D, rendered as flat 2D or pixel art.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/character-animation-pipeline"]
+    }
+  ]
+}
