@@ -39,6 +39,12 @@ Compare with the reference side by side (`--still ... --compare front.png`). Jud
 - Subtitles break between phrases, cover no face, and have every accent mark
 - Sound: every word clear over the music
 
+## Movement
+- The moves suit the character: compare `--moves feminine`, `masculine` and `neutral` on `idle` and `walk` before settling
+- Side view of the walk: the front leg lands almost straight, no crouch, and the hips go over the standing leg
+- Arms in idle, walk and run: elbows point back, not sideways; shoulders slope; the hand follows a little late
+- Hands meant for the face touch it, and neither cover the eyes nor rise above the head
+
 ## Pixel art, on top of the above
 - The character fills its frame, and is at least 160 art pixels tall unless the user asked for small sprites
 - Eyes and mouth readable at the real size, not only enlarged

@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 
 import facekit  # noqa: E402
 from actions import ACTIONS  # noqa: E402
+from moves import STYLES, actions_for  # noqa: E402
 from charkit import Character  # noqa: E402
 
 
@@ -25,7 +26,7 @@ def check_actions():
 
     Faces exist, loops close, feet stay above the floor, nothing jumps between frames."""
     c = Character()
-    for name, a in ACTIONS.items():
+    for name, a in ((f"{style} {n}", a) for style in STYLES for n, a in actions_for(style).items()):
         missing = set(a["face"].values()) - set(facekit.NAMES)
         assert not missing, f"{name}: facekit has no drawing for {missing}"
         assert 0 in a["face"], f"{name}: the face track must start at frame 0"
@@ -47,10 +48,26 @@ def check_actions():
             assert gap < .002, f"{name}: the loop does not close, gap {gap:.4f}"
 
 
+def knee(c, pose, side):
+    solved = c._solve(pose)
+    h, k, f = (solved[f"{side}_{n}"].translation for n in ("Thigh", "Calf", "Foot"))
+    return 180 - math.degrees((h - k).angle(f - k))
+
+
 def check_gait():
-    """The grounded foot must slide back evenly, or the character skates in a game."""
-    for name, stance in (("walk", .58), ("run", .36)):
-        a = ACTIONS[name]
+    """The grounded foot must slide back evenly, or the character skates in a game. Nobody walks in a crouch."""
+    c = Character()
+    for style, name, stance in ((s, n, g) for s in STYLES for n, g in (("walk", .58), ("run", .36))):
+        a = actions_for(style)[name]
+        if name == "walk":
+            bends = [knee(c, a["layer"](f, dict(c.REST_POSE)), "L") for f in range(24)]
+            assert bends[0] < 20 and max(bends[4:9]) < 20 and 40 < max(bends) < 70, f"{style} walk: knee angles {[round(b) for b in bends]}"
+            for f in range(24):                              # arms that hang from the shoulder: the elbow below it, not out to the side
+                solved = c._solve(a["layer"](f, dict(c.REST_POSE)))
+                arm = solved["L_Forearm"].translation - solved["L_Upperarm"].translation
+                assert -arm.z > 1.8 * abs(arm.y), f"{style} walk frame {f}: the elbow sticks out, {tuple(arm)}"
+            hips = [a["layer"](f, dict(c.REST_POSE))["hip"][1] for f in (7, 19)]
+            assert hips[0] > 0 > hips[1], f"{style} walk: the hips lean away from the standing leg"
         n = int(stance * a["length"])
         xs = [a["layer"](f, dict(Character.REST_POSE))["foot_l"][0] for f in range(n)]
         steps = np.diff(xs)
@@ -185,6 +202,21 @@ def check_talk(folder):
     assert abs(a - b).max() > 100, "the picture does not change between a laugh and a word"
 
 
+def check_places():
+    """Hands sent to a named place on the face get there on any proportions, and stay below the top of the head."""
+    for legs in (1, .7):
+        c = Character()
+        c.material("face", "#f6cfae")
+        c.ball("head", (0, 0, .82), (.12, .12, .12), "face", "Head", uv=lambda v: (.5 + v.y, v.z))
+        if legs != 1:
+            c.proportions(legs=legs)
+        pose = dict(hand_l="cheek", hand_r="cheek", lean=8, head=(10, 15, 5))
+        head = c.joint_in(pose, "Head")
+        for side in "LR":
+            hand = c.joint_in(pose, f"{side}_Hand")
+            assert (hand - head).length < .2 and hand.z < head.z + .1, f"{side} hand is {tuple(hand)}, head joint {tuple(head)}"
+
+
 def check_no_faces():
     """A character without drawn faces keeps its own and does not stop the render."""
     c = Character()
@@ -251,6 +283,7 @@ def check_render(folder):
     subprocess.run([*run, "--actions", "run", "--style", "pixel", "--directions", "4"], check=True, capture_output=True)
     said = subprocess.run([*run, "--actions", "jump", "--character", str(ROOT / "scripts" / "example_baker.py")], check=True, capture_output=True, text=True).stdout
     assert "WARNING" not in said, f"the jump does not fit its frame: {said}"
+    assert json.loads((folder / "pixel_sprites.json").read_text())["run_s"]["fps"] == 12, "a run needs 12 pictures a second in pixel art too"
     for style, count in (("pixel", 4), ("toon", 1)):
         info = json.loads((folder / f"{style}_sprites.json").read_text())
         assert len(info) == count, info.keys()
@@ -264,7 +297,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_no_faces, ()), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

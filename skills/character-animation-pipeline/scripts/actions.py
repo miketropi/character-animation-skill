@@ -2,7 +2,8 @@
 See references/animation.md. walk and run stay in place: the game moves the sprite.
 
 Each entry: keys, length (frames at 24 fps), loop, optional layer, and a face track {from_frame: expression}.
-Optional: wear={"prop": "loaf"} shows a piece in this action only; speed, in character heights per second.
+Optional: wear={"prop": "loaf"} shows a piece in this action only; speed, in character heights per second; step, how many of the
+24 frames a second pass between two pictures (2 is 12 a second, also in pixel art, where 3 is usual).
 A character file can add its own in a dict of the same shape, also called ACTIONS.
 """
 import math
@@ -13,7 +14,7 @@ SIT = dict(hip=(-.165, 0, -.358), curl=5, head=(2, 0, 0),
            hand_l=(.12, .035, -.115), hand_r=(.12, -.035, -.115))
 
 CHIN = dict(hip=(.022, -.012, -.01), lean=11, curl=6, head=(-7, 4, 12),
-            hand_r=(.083, .028, .036), hand_l=(-.03, .08, -.14))
+            hand_r="chin", hand_l=(-.03, .08, -.14))
 HIPS = dict(hip=(0, .024, -.008), lean=-5, curl=-2, head=(3, -16, -8), foot_r=(.035, -.07, .06, 0),
             hand_l=(.012, .045, -.118), hand_r=(.012, -.045, -.118))
 SALUTE = dict(hip=(.005, -.02, 0), lean=-3, curl=-3, head=(-4, 5, 12), foot_l=(-.055, .062, .115, -38),
@@ -50,38 +51,96 @@ def angry_layer(f, p):
     return p
 
 
-def gait(length, stride, lift, stance, crouch, bob, lean, arm, bent, push):
-    """One full cycle, two steps, on the spot. stance: share of the cycle each foot spends on the ground.
+LEG = .36                                          # hip joint to ankle of the built-in skeleton
+
+
+def gait(length, stride, lift, stance, knee=8, lean=3, push=26, bounce=0.0,
+         width=.043, sway=.007, roll=1.5, twist=3, chest=4, tilt=1.5,
+         arm=(-20, 18), out=15, bend=(8, 24), inward=0, shoulder=5, drop=0, wrist=8, palm=0, grip=.35):
+    """One full cycle, two steps, on the spot.
+
+    stance: share of the cycle each foot spends on the ground. Above .5 it is a walk, below it is a run with a flight phase.
+    knee: bend of the leg that carries the weight, in degrees. The height of the hips follows from it, so the legs are never
+    crouched by accident. push: how far the heel lifts behind. bounce: height of the flight in a run.
+    width: each foot's distance from the middle line. sway, roll, twist: hips to the side (heights), up and round (degrees) over the
+    standing leg. chest: shoulders turning against the hips. tilt: head.
+
+    The arms swing from the shoulder, and each part follows a little after the one above it: upper arm, forearm, hand. All in degrees, pairs are
+    (at the back, at the front) of the swing. arm: upper arm. out: upper arm away from the body; bulky sleeves need more. bend: elbow.
+    inward: forearm toward the middle, negative lets it flare out. shoulder: collar bone going along, drop: collar bones lowered.
+    wrist: how far the hand trails. palm: turned to the back. grip: 0 open hand, .35 relaxed, 1 fist.
 
     The grounded foot slides back at a steady speed, so in a game it does not skate when the sprite moves
-    2 * stride / stance per cycle (in character heights).
+    2 * stride / stance per cycle (in character heights). make_gait() works that speed out.
     """
-    def layer(f, p):
-        t = f / length
-        for key, side, phase in (("foot_l", 1, 0.0), ("foot_r", -1, .5)):
+    def foot(u):                                        # x, height above the floor, toe-up degrees
+        if u < stance:                                  # heel lands in front, sole rolls, toe pushes off behind
+            k = u / stance
+            x, z = stride * (1 - 2 * k), 0
+            pitch = 16 * max(0, 1 - k / .2) - push * smooth01((k - .66) / .34)
+        else:                                           # swing: fold the knee, then reach
+            k = (u - stance) / (1 - stance)
+            x, z = -stride * math.cos(math.pi * k), lift * math.sin(math.pi * k) ** 1.2
+            pitch = -push * (1 - smooth01(k / .6)) + 16 * smooth01((k - .55) / .45)
+        return x, z + (.075 * math.sin(math.radians(-pitch)) if pitch < 0 else .02 * math.sin(math.radians(pitch))), pitch
+
+    def carried(t):
+        """Highest place of the hips at which every leg on the ground keeps its bend."""
+        best = None
+        for phase in (0, .5):
             u = (t + phase) % 1
-            if u < stance:                              # heel lands in front, sole rolls, toe pushes off behind
+            if u < stance:
                 k = u / stance
-                x, z = stride * (1 - 2 * k), 0
-                pitch = 16 * max(0, 1 - k / .2) - push * smooth01((k - .62) / .38)
-            else:                                       # swing: fold the knee, then reach
-                k = (u - stance) / (1 - stance)
-                x, z = -stride * math.cos(math.pi * k), lift * math.sin(math.pi * k) ** 1.2
-                pitch = -push * (1 - smooth01(k / .6)) + 16 * smooth01((k - .55) / .45)
-            heel = .075 * math.sin(math.radians(-pitch)) if pitch < 0 else .02 * math.sin(math.radians(pitch))
-            p[key] = (x, side * .043, .06 + z + heel, pitch)
-        step = TAU * 2 * (t - stance / 4)               # two bobs a cycle, highest as a foot passes under the body
+                bend = knee * (1 if stance > .5 else 1 + 1.1 * math.sin(math.pi * k))       # a runner's leg gives way and springs back
+                x, z, _ = foot(u)
+                top = z + math.sqrt((LEG * math.cos(math.radians(bend / 2))) ** 2 - x * x) - LEG
+                best = top if best is None else min(best, top)
+        return best
+
+    count, rise = 96, []
+    for i in range(count):
+        t = i / count
+        h = carried(t)
+        if h is None:                                   # in the air: an arc between taking off and landing
+            into = ((t % .5) - stance) / (.5 - stance)
+            a, b = carried((t // .5) * .5 + stance - 1e-6), carried(((t // .5) * .5 + .5) % 1)
+            h = a + (b - a) * into + 4 * bounce * into * (1 - into)
+        rise.append(h)
+    for _ in range(4):                                  # round off the change from leg to leg
+        rise = [min(rise[k], (rise[k - 3] + 2 * rise[k] + rise[(k + 3) % count]) / 4) if stance > .5
+                else (rise[k - 2] + 2 * rise[k] + rise[(k + 2) % count]) / 4 for k in range(count)]
+
+    def layer(f, p):
+        t = (f / length) % 1
+        for key, side, phase in (("foot_l", 1, 0.0), ("foot_r", -1, .5)):
+            x, z, pitch = foot((t + phase) % 1)
+            p[key] = (x, side * width, .06 + z, pitch)
         swing = math.cos(TAU * t)                       # +1 when the left foot is in front
-        p["hip"] = (0, -.008 * math.sin(TAU * t) * (1 if stance > .5 else .4), -crouch + bob * (math.cos(step) if stance > .5 else -math.cos(step)))
-        p["elbows"] = 1 - .4 * bent
-        p["lean"], p["curl"] = lean, 2 + 1.5 * math.cos(step)
-        p["head"] = (-lean * .3 + 1.5 * math.cos(step + .6), 3 * swing, 2 * math.sin(TAU * t))
-        for key, side, s in (("hand_l", 1, -swing), ("hand_r", -1, swing)):
-            ahead = max(0, s)                           # bent: 0 for loose walking arms, 1 for elbows held at right angles
-            p[key] = (.015 + arm * s + bent * .012, side * (.07 + .004 * bent - .03 * ahead),
-                      -.165 + bent * .055 + (.35 * arm + bent * .055) * ahead + .012 * abs(s))
+        over = math.sin(TAU * (t - stance / 2 + .25))   # +1 when the left leg carries the weight
+        step = TAU * 2 * (t - stance / 2)               # two a cycle, 0 as a foot passes under the body
+        at = t * count
+        k = int(at) % count
+        p["hip"] = (0, sway * over * (1 if stance > .5 else .5), rise[k] + (rise[(k + 1) % count] - rise[k]) * (at % 1))
+        p["hips"], p["chest"] = (roll * over, -twist * swing), (-.5 * roll * over, chest * swing)
+        p["knees"], p["under"], p["grip"] = min(1, width / .043) ** 2, 1, grip
+        p["lean"], p["curl"] = lean, 2 + 1.2 * math.cos(step)
+        p["head"] = (-lean * .3 + 1.2 * math.cos(step + .6), 0, -tilt * over)
+        for side, phase in (("l", .5), ("r", 0)):       # each arm goes forward with the other leg
+            def wave(late):
+                return math.cos(TAU * (t + phase - late))
+            upper, lower = wave(.03), .5 + .5 * wave(.09)
+            p[f"swing_{side}"] = ((arm[0] + arm[1]) / 2 + (arm[1] - arm[0]) / 2 * upper, out - 3.5 * upper,
+                                  bend[0] + (bend[1] - bend[0]) * lower, inward * lower if inward > 0 else inward, 1)
+            p[f"shoulder_{side}"] = (shoulder * wave(.0), -drop + .2 * shoulder * math.cos(step))
+            p[f"wrist_{side}"] = (wrist * math.sin(TAU * (t + phase - .12)), palm)      # it lags most where the arm moves fastest
         return p
     return layer
+
+
+def make_gait(length, stride, stance, face="idle", step=2, **how):
+    """An entry for ACTIONS: the movement, its ground speed, and 12 pictures a second in every style."""
+    return dict(length=length, loop=True, speed=round(2 * stride / stance * 24 / length, 3), step=step, keys={0: {}, length: {}},
+                face={0: face}, layer=gait(length, stride, stance=stance, **how))
 
 
 def smooth01(t):
@@ -118,10 +177,9 @@ ACTIONS = {
               50: dict(hip=(0, -.01, -.005), lean=-2, curl=-1, head=(-2, 5, -7), hand_l=(.03, .145, .09), hand_r=(0, -.08, -.155)),
               66: {}},
         face={0: "idle", 8: "happy", 54: "idle"}),
-    "walk": dict(length=24, loop=True, speed=.283, keys={0: {}, 24: {}}, face={0: "idle"},
-                 layer=gait(24, stride=.082, lift=.035, stance=.58, crouch=.009, bob=.007, lean=3, arm=.07, bent=.1, push=32)),
-    "run": dict(length=18, loop=True, speed=.926, keys={0: {}, 18: {}}, face={0: "idle"},
-                layer=gait(18, stride=.125, lift=.095, stance=.36, crouch=.022, bob=.022, lean=13, arm=.07, bent=1, push=48)),
+    "walk": make_gait(24, .082, .58, lift=.035),
+    "run": make_gait(18, .125, .36, lift=.095, knee=24, lean=13, push=48, bounce=.018, sway=.005, roll=2, twist=5, chest=7, tilt=1,
+                     arm=(-42, 22), out=14, bend=(78, 98), inward=14, shoulder=9, wrist=10, palm=25, grip=.6),
     "jump": dict(                                  # crouch, spring up, tuck, reach for the ground, absorb, recover
         length=42, loop=False,
         keys={0: {},
@@ -176,7 +234,7 @@ ACTIONS = {
         keys={0: {},
               7: dict(hip=(-.012, 0, -.018), lean=-5, curl=-3, head=(5, 0, -3)),
               16: dict(hip=(.025, -.012, -.006), lean=13, curl=7, head=(-9, 5, 13),
-                       hand_r=(.085, .03, .04), hand_l=(-.03, .08, -.14)),
+                       hand_r="chin", hand_l=(-.03, .08, -.14)),
               22: CHIN, 36: {**CHIN, "head": (-5, 5, 13)},
               44: {**CHIN, "hip": (.02, .014, -.008), "head": (-11, -14, -9)},
               62: {**CHIN, "hip": (.02, .014, -.008), "head": (-8, -13, -11)},

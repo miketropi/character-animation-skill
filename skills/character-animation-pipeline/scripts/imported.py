@@ -150,6 +150,8 @@ class ImportedCharacter(Character):
         """
         self.faces = {k: bpy.data.images.load(str(Path(p).resolve()), check_existing=True) for k, p in paths.items()}
         self.add_decal("FACE", next(iter(self.faces.values())), center, width, "Head", turn, depth)
+        near = [v.co.x for o in self.body for v in o.data.vertices if abs(v.co.y - center[0]) < width / 3 and abs(v.co.z - center[1]) < width / 3]
+        self.face_area = (max(near, default=.1), center[0], center[1], width / 2)
 
     def add_decal(self, name, image, center, width, bone=None, turn=0, depth=.11):
         """Project a picture straight onto the front of the body: faces, shirt prints, badges, repaired lettering."""
@@ -240,6 +242,9 @@ class ImportedCharacter(Character):
         """Enlarge the head of a one-piece mesh, easing out through the neck by bone weight. Call it after the decals."""
         pivot = Vector(pivot) if pivot is not None else self.joint("Head")
         bone = self.bone("Head")
+        if getattr(self, "face_area", None):
+            (x, y, z, half), p = self.face_area, pivot
+            self.face_area = (p.x + (x - p.x) * k, p.y + (y - p.y) * k, p.z + (z - p.z) * k, half * k)
         family = {bone}
         for n in self.order:                                   # jaw, eyes and hair bones under the head count too
             if self.parent[n] in family:

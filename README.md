@@ -26,9 +26,10 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 
 - **Plans the work** in steps with a picture to approve at each one, so mistakes are caught early
 - **Generates the model and rig** with Tripo, from one front picture. Simple rounded mascots can be built in Blender through Python instead
-- **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 11 expressions
+- **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 12 expressions
 - **Renders 4 or 8 directions** for top-down games
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
+- **Moves in character**: feminine, masculine or neutral body language for every action, or your own mix
 - **Makes them talk**: lip sync, faces that follow the emotion in the voice, gestures, camera shots and subtitles
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
 - **Three looks**: flat toon, pixel art, or lit 3D with the model's own textures
@@ -94,6 +95,7 @@ python scripts/render.py --out out                                        # key 
 python scripts/render.py --out out --actions idle,angry --style toon      # sprites and video
 python scripts/render.py --out out --actions walk,run --directions 8       # top-down game
 python scripts/render.py --out out --actions idle --style 3d              # real light, for generated models
+python scripts/render.py --out out --actions walk,idle --moves feminine    # or masculine
 python scripts/render.py --out out --wardrobe                             # every outfit
 python scripts/render.py --out out --character scripts/example_star_girl.py \
     --actions sit_down,sit_loop --style pixel --wear hair=ponytail,top=bear,bottom=culottes
@@ -119,9 +121,10 @@ skills/character-animation-pipeline/
     ├── example_imported.py      template for a generated, rigged GLB
     ├── imported.py              load that GLB with the same actions, styles and slots
     ├── faceplate.py             erase a painted face
-    ├── facekit.py               draw 11 expressions in its place
+    ├── facekit.py               draw 12 expressions in its place
     ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
     ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting
+    ├── moves.py                 the same actions with feminine or masculine body language
     ├── faces.py                 2D expressions
     ├── doctor.py                check that everything needed is there
     ├── talk.py                  film a conversation from recorded lines

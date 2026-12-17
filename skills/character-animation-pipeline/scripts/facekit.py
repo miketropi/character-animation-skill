@@ -29,7 +29,7 @@ import faceplate
 from svgpng import svg2png
 
 UNIT = 195                                                   # the shapes below are drawn for an eye this wide
-NAMES = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "curious_up", "skeptical", "eyeroll", "wink")
+NAMES = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "curious_up", "skeptical", "eyeroll", "wink", "pout")
 
 
 def _path(points):
@@ -154,6 +154,7 @@ class Face:
             "smirk": f'<path d="M-48 10Q8 12 54 -18" {line}/>',
             "wavy": f'<path d="M-40 10Q6 -6 46 8" {line}/>',
             "frown": f'<path d="M-40 18Q2 -18 46 16" {line}/>',
+            "pout": f'<path d="M-26 14Q2 -20 30 14" {line}/><path d="M-13 34Q2 41 17 34" {line} opacity="{0 if px else .45}"/>',
             "grit": f'<path d="M-50 10Q-24 -16 0 8T52 6" {line}/>',
             "o": f'<ellipse rx="{30 if px else 22}" ry="{36 if px else 28}" cy="8" fill="#6b2a24"/>',
             "small_o": f'<ellipse rx="{26 if px else 20}" ry="{26 if px else 18}" cy="4" fill="#6b2a24"/>',
@@ -176,6 +177,7 @@ class Face:
             "happy": lambda: both(smile=True) + b("left", 6, 0, .8) + b("right", 6, 0, .8) + self.mouth("smile"),
             "surprised": lambda: both(open_=1.2, look=(0, 0), size=1.15) + b("left", 16, 0, .8) + b("right", 16, 0, .8) + self.mouth("o"),
             "angry": lambda: both(open_=.64, low=.12, look=(r[0] * .4, 0), tilt=1.4) + b("left", -20, 20, -1) + b("right", -20, 20, -1) + self.mouth("frown"),
+            "pout": lambda: both(open_=.78, low=.04, look=(.55, .15)) + b("left", -8, 10, -.7) + b("right", -8, 10, -.7) + self.mouth("pout"),
             "oof": lambda: self._squeeze() + b("left", -12, 8) + b("right", -12, 8) + self.mouth("grit"),
             "curious": lambda: both(open_=1.12, look=(.6, -.35), size=1.12) + b(near, 6, 0, .6) + b(far, 20, -4, 1) + self.mouth("small_o"),
             "curious_up": lambda: both(open_=1.12, look=(-.1, -.6), size=1.12) + b(near, 8, 0, .6) + b(far, 22, -4, 1) + self.mouth("small_smile"),

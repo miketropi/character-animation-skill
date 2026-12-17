@@ -9,7 +9,7 @@ from pathlib import Path
 from svgpng import svg2png
 
 
-EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink")
+EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink", "pout")
 
 
 def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3a36", pixel=False, eye_gap=165, extra=""):
@@ -21,7 +21,7 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
     for x in (left - 85, right + 85):
         out.append(f'<ellipse cx="{x}" cy="735" rx="62" ry="34" fill="{blush}" opacity="{1 if pixel else .55}"/>')
     for x, s in ((left, -1), (right, 1)):
-        if expression in ("idle", "angry"):
+        if expression in ("idle", "angry", "pout"):
             out.append(f'<ellipse cx="{x}" cy="620" rx="46" ry="72" fill="{ink}"/>'
                        f'<circle cx="{x + 14}" cy="590" r="{20 if pixel else 15}" fill="#fff"/>')
         if expression == "idle":
@@ -29,6 +29,9 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         elif expression == "angry":
             out.append(f'<path d="M{x - s * 95} 500H{x + s * 95}V530L{x - s * 95} 600Z" fill="{skin}"/>'
                        f'<path d="M{x - s * 70} 585L{x + s * 75} 515" {line.replace(str(w), str(w + 10), 1)}/>')
+        elif expression == "pout":                            # lids a little low, brows drawn together, lips pushed up
+            out.append(f'<path d="M{x - 70} 530H{x + 70}V570H{x - 70}Z" fill="{skin}"/><path d="M{x - 58} 572Q{x} 558 {x + 58} 572" {line}/>'
+                       f'<path d="M{x - s * 42} 512L{x + s * 42} 482" {line}/>')
         elif expression == "curious":                         # both eyes up and to one side, far brow raised
             out.append(f'<ellipse cx="{x}" cy="612" rx="76" ry="84" fill="#fff" stroke="{ink}" stroke-width="{0 if pixel else 9}"/>'
                        f'<ellipse cx="{x + 26}" cy="588" rx="36" ry="44" fill="{ink}"/>'
@@ -57,6 +60,7 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         "happy": f'<path d="M435 752H565Q555 835 500 835Q445 835 435 752Z" fill="{mouth}"/>',
         "surprised": f'<ellipse cx="500" cy="795" rx="34" ry="46" fill="{mouth}"/>',
         "angry": f'<path d="M448 800Q500 750 552 800" {lips}/>',
+        "pout": f'<path d="M462 800Q500 752 538 800" {lips}/><path d="M474 826Q500 838 526 826" {lips} opacity="{0 if pixel else .5}"/>',
         "curious": f'<ellipse cx="500" cy="785" rx="20" ry="22" fill="{mouth}"/>',
         "skeptical": f'<path d="M448 792Q505 792 552 762" {lips}/>',
         "wink": f'<path d="M425 748H575Q565 846 500 846Q435 846 425 748Z" fill="{mouth}"/><path d="M425 748H575L570 776H430Z" fill="#fff"/>',

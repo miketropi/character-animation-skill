@@ -25,8 +25,9 @@ from PIL import Image  # noqa: E402
 
 import charkit  # noqa: E402,F401    loads bpy first, so that a character file may import mathutils anywhere
 import faces as face_art  # noqa: E402
-from actions import ACTIONS as READY_MADE, face_at  # noqa: E402
+from actions import face_at  # noqa: E402
 from media import HOW, ffmpeg_problem  # noqa: E402
+from moves import STYLES, actions_for  # noqa: E402
 from pixelate import boosts, clean, find_palette, pixelate, sheet  # noqa: E402
 
 COMPASS = ("s", "se", "e", "ne", "n", "nw", "w", "sw")        # where the character heads on screen; s is toward the viewer
@@ -179,6 +180,8 @@ def main():
     ap.add_argument("--snapshot", metavar="PNG", help="generated models: picture of the face at FACE_CENTER and FACE_WIDTH, plus a grid")
     ap.add_argument("--style", choices=STEP, default="toon")
     ap.add_argument("--wear", help="slot=item,slot=item; item 'none' removes a slot")
+    ap.add_argument("--moves", choices=STYLES, help="body language; MOVES in the character file sets it for good")
+    ap.add_argument("--fps", type=int, choices=(24, 12, 8, 6), help="pictures per second for every action; otherwise 12, and 8 in pixel art except for actions with a step of their own")
     ap.add_argument("--wardrobe", action="store_true")
     ap.add_argument("--azimuth", type=float, default=-28)
     ap.add_argument("--directions", type=int, choices=(1, 4, 8), default=1, help="render every action from 4 or 8 sides; replaces --azimuth")
@@ -210,7 +213,7 @@ def main():
         faces = face_art.make_all(out / "faces", pixel, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     c = mod.build(faces, pixel)
     wear = parse_wear(a.wear)
-    ACTIONS = {**READY_MADE, **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
+    ACTIONS = {**actions_for(a.moves or getattr(mod, "MOVES", "neutral")), **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
     props = {slot: None for x in ACTIONS.values() for slot in x.get("wear", {}) if slot in c.slots}
 
     ready = set()
@@ -283,14 +286,18 @@ def main():
         grid.save(out / "contact_sheet.png")
         print("wrote", out / "contact_sheet.png")
     else:
-        step, k = STEP[a.style], PER_CELL
+        k = PER_CELL
+        step = {n: 24 // a.fps if a.fps else min(ACTIONS[n].get("step", 9), STEP[a.style]) for n in ACTIONS}
+        for n in wanted:
+            if ACTIONS[n]["length"] % step[n]:
+                raise SystemExit(f"{n}: its length, {ACTIONS[n]['length']}, is not a multiple of its step, {step[n]}, so the last picture would come too early")
         views = {"": a.azimuth}
         if a.directions > 1:
             views = {f"_{COMPASS[v]}": -45 * v for v in range(0, 8, 8 // a.directions)}
         made = {n + tail for n in wanted for tail in views}
         kept = {name: m for name, m in earlier(out, a.style).items() if name not in made}
         sized = [*wanted, *({m.get("action", name) for name, m in kept.items()} & set(ACTIONS) - set(wanted))] if a.frame else wanted
-        times = {n: range(0, ACTIONS[n]["length"] + (0 if ACTIONS[n]["loop"] else 1), step) for n in sized}
+        times = {n: range(0, ACTIONS[n]["length"] + (0 if ACTIONS[n]["loop"] else 1), step[n]) for n in sized}
         if "idle" in ACTIONS:
             times.setdefault("idle", [0])                    # only to measure the standing height
         fit = Fit(c, start, times, views, a, sized)
@@ -332,11 +339,11 @@ def main():
                 if pixel:
                     ims = [clean(pixelate(im, pal, boost=boost, cell=k)) for im in ims]
                 name = f"{n}{tail}"
-                info[name] = {**sheet(ims, out / f"{a.style}_{name}.png"), "fps": 24 // step, "loop": ACTIONS[n]["loop"]}
+                info[name] = {**sheet(ims, out / f"{a.style}_{name}.png"), "fps": 24 // step[n], "loop": ACTIONS[n]["loop"]}
                 info[name].update(pivot=fit.pivot(n), character_height=fit.height)      # pivot: between the feet, from the top left corner
                 if a.webp:
                     big = [im.resize((im.width * 4, im.height * 4), Image.NEAREST) for im in ims] if pixel else ims
-                    big[0].save(out / f"{a.style}_{name}.webp", save_all=True, append_images=big[1:], duration=1000 * step // 24,
+                    big[0].save(out / f"{a.style}_{name}.webp", save_all=True, append_images=big[1:], duration=1000 * step[n] // 24,
                                 loop=0 if ACTIONS[n]["loop"] else 1, lossless=pixel, quality=88, method=4, disposal=2)
                 if "speed" in ACTIONS[n]:                    # how far the game should move the sprite, so feet do not skate
                     info[name]["pixels_per_second"] = round(ACTIONS[n]["speed"] * fit.unit, 1)
@@ -351,7 +358,7 @@ def main():
                     for k, im in enumerate(group):
                         g.paste(im, (k % 4 * 320, k // 4 * 320))
                     frames.append(g)
-            video(frames, out / f"{a.style}_{n}.mp4", 24 // step, 3 if ACTIONS[n]["loop"] else 1)
+            video(frames, out / f"{a.style}_{n}.mp4", 24 // step[n], 3 if ACTIONS[n]["loop"] else 1)
         (out / f"{a.style}_sprites.json").write_text(json.dumps({**kept, **info}, indent=1))
         c.set_face("idle")
         c.save(out / "character.blend")

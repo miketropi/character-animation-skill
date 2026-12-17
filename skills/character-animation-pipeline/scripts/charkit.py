@@ -188,7 +188,7 @@ class Character:
         self.material("face", "#ffffff", image=next(iter(paths.values())))
 
     FACE_FALLBACK = {"curious_up": "curious", "eyeroll": "skeptical", "curious": "surprised", "skeptical": "angry",
-                     "wink": "happy", "happy": "idle", "oof": "blink"}
+                     "wink": "happy", "happy": "idle", "oof": "blink", "pout": "angry"}
 
     def face_image(self, name):
         """The drawing for an expression, or the closest one this character has."""
@@ -386,11 +386,11 @@ class Character:
         (.05, .09, .04), "crust", "R_Hand", rot=m.to_3x3())
         """
         b = self.bone(bone)
-        return self.rest[b] @ self._solve({**self.REST_POSE, **pose})[b].inverted()
+        return self.rest[b] @ self._solve(self._land(self._full(pose)))[b].inverted()
 
     def joint_in(self, pose, name):
         """Where a joint is while the character holds this pose."""
-        return self._solve({**self.REST_POSE, **pose})[self.bone(name)].translation.copy()
+        return self._solve(self._land(self._full(pose)))[self.bone(name)].translation.copy()
 
     def wear(self, **choice):
         """wear(hair='bob', top='hoodie', bag=None): show one item per slot and hide the rest."""
@@ -413,7 +413,93 @@ class Character:
         foot_l=(0, .05, .06, 0), foot_r=(0, -.05, .06, 0),          # ankle x, y, z in world space, toe-up degrees
         hand_l=(.015, .075, -.16), hand_r=(.015, -.075, -.16),      # wrist relative to its shoulder
         elbows=1,                 # 1: elbows point out to the sides, 0: they hang down, as when running
+        # A hanging or swinging arm is described by angles instead of a place for the hand: upper arm forward, upper arm away from the body,
+        # elbow bend, forearm toward the middle, and how much of this counts (1) against the hand target (0).
+        swing_l=(0, 14, 12, 0, 0), swing_r=(0, 14, 12, 0, 0),
+        shoulder_l=(0, 0), shoulder_r=(0, 0),                       # degrees: collar bone forward, up
+        wrist_l=(0, 0), wrist_r=(0, 0),                             # degrees: hand bent forward, palm turned back (down when the elbow is bent)
+        grip=.3,                  # fingers, when the model has them: 0 flat and open, .3 relaxed, 1 a fist
+        hips=(0, 0), chest=(0, 0),                                  # degrees: left side up, turn left. They are independent
+        under=0,                  # 1: foot x = 0 is below the hip joint, for gaits. 0: it is where the ankle stands, often a little behind
+        knees=1,                  # 1: knees slightly apart, 0: parallel, negative: together
     )
+
+    # Where a wrist goes for a hand at this place: forward, to the side and up from the middle of the face, in half face widths,
+    # measured from the front of the face.
+    LANDMARKS = {"cheek": (-.22, .88, -1.0), "chin": (.10, .12, -1.24), "mouth": (.22, .12, -.75), "temple": (-.45, 1.02, .12)}
+
+    def face_box(self):
+        """(front, middle left-right, middle height, half width) of the face in the standing pose."""
+        if getattr(self, "face_area", None):
+            return self.face_area
+        own = [o for o in bpy.data.objects if o.type == "MESH" and "face" in self.mats and self.mats["face"].name in o.data.materials]
+        head, group = own, self.bone("Head")
+        if not head:
+            head = [o for o in bpy.data.objects if o.type == "MESH" and group in o.vertex_groups]
+        pts = [v.co for o in head for v in o.data.vertices
+               if own or any(g.group == o.vertex_groups[group].index and g.weight > .5 for g in v.groups)]
+        if not pts:
+            j = self.joint("Head")
+            return j.x + .1, j.y, j.z + .1, .1
+        low, high = (Vector([pick(p[i] for p in pts) for i in range(3)]) for pick in (min, max))
+        self.face_area = (high.x, (low.y + high.y) / 2, (low.z + high.z) / 2, (high.y - low.y) / 2)
+        return self.face_area
+
+    def _full(self, key):
+        """A key with every channel filled in. A hand target switches the swinging of that arm off."""
+        p = {**self.REST_POSE, **key}
+        for s in "lr":
+            if f"hand_{s}" in key and f"swing_{s}" not in key:
+                p[f"swing_{s}"] = (*p[f"swing_{s}"][:4], 0)
+        return p
+
+    def _fingers(self):
+        """{finger bone: (axis to curl about, degrees at a full fist)} for rigs that have them."""
+        if getattr(self, "_curl", None) is None:
+            self._curl = {}
+            for s, sign in (("L", 1), ("R", -1)):
+                hand = self.bone(f"{s}_Hand")
+                below = [n for n in self.order if self.parent[n] == hand and n not in self.extra]
+                roots = {n: (self.rest[n].translation - self.rest[hand].translation) for n in below}
+                long_ = [n for n in below if any(self.parent[k] == n for k in self.order) and "thumb" not in n.lower()]
+                if len(long_) < 3:
+                    continue
+                along = sum((roots[n] for n in long_), Vector()).normalized()
+                across = max((roots[a] - roots[b] for a in long_ for b in long_), key=lambda v: v.length)
+                palm = along.cross(across).normalized()
+                if palm.dot(Vector((0, -sign, -.7))) < 0:           # in an A-pose the palm looks down and toward the body
+                    palm = -palm
+                axis = along.cross(palm).normalized()
+                for rank, n in enumerate(sorted(long_, key=lambda n: -roots[n].x)):      # from the index finger to the little one
+                    joint = n
+                    for share in (62, 80, 60):
+                        self._curl[joint] = (axis, share * (.85 + .1 * rank))
+                        joint = next((k for k in self.order if self.parent[k] == joint), None)
+                        if joint is None:
+                            break
+        return self._curl
+
+    def _land(self, pose):
+        """Replace a hand target given by name, such as "cheek" or ("cheek", (forward, out, up)), by its place in this pose."""
+        if not any(isinstance(pose[k][0] if isinstance(pose[k], (tuple, list)) else pose[k], str) for k in ("hand_l", "hand_r")):
+            return pose
+        plain = {**pose, "hand_l": self.REST_POSE["hand_l"], "hand_r": self.REST_POSE["hand_r"]}
+        solved, done = self._solve(plain), dict(plain)
+        front, cy, cz, half = self.face_box()
+        moved = solved[self.bone("Head")] @ self.rest[self.bone("Head")].inverted()
+        for key, side, sign in (("hand_l", "L", 1), ("hand_r", "R", -1)):
+            want = pose[key]
+            name, more = (want, (0, 0, 0)) if isinstance(want, str) else want if isinstance(want[0], str) else (None, None)
+            if name is None:
+                done[key] = want
+                continue
+            if name not in self.LANDMARKS:
+                raise KeyError(f"unknown place {name!r} for {key}; have {', '.join(self.LANDMARKS)}")
+            x, y, z = self.LANDMARKS[name]
+            at = moved @ Vector((front + x * half + more[0], cy + sign * (y * half + more[1]), cz + z * half + more[2]))
+            shoulder = solved[self.bone(f"{side}_Upperarm")].translation
+            done[key] = tuple((at - shoulder) / self.arm_scale)
+        return done
 
     def animate(self, name, keys, length, loop=False, layer=None, spring=9.0, fps=24):
         """Bake an action. keys: {frame: {channel: value}}; unspecified channels are at REST_POSE.
@@ -428,7 +514,7 @@ class Character:
             unknown = set(keys[f]) - set(names)
             if unknown:
                 raise KeyError(f"unknown pose channels {unknown}; use {names}")
-            p = {**self.REST_POSE, **keys[f]}
+            p = self._land(self._full(keys[f]))
             flat.append(np.concatenate([np.atleast_1d(np.array(p[n], float)) for n in names]))
         flat = np.array(flat)
         sizes = [np.size(self.REST_POSE[n]) for n in names]
@@ -515,17 +601,24 @@ class Character:
         nod, turn, tilt = pose["head"]
         lean, curl = pose["lean"], pose["curl"]
         own = {self.bone(n): n for n in ("Hip", "Spine1", "Spine2", "Neck", "Head", *(f"{s}_{p}" for s in "LR" for p in
-                                         ("Thigh", "Calf", "Foot", "Upperarm", "Forearm", "Hand")))}
-        extra = {"Spine1": ry(curl * .5), "Spine2": ry(curl * .5 - lean * .15), "Neck": ry(nod * .3),
-                 "Head": rz(turn) @ rx(tilt) @ ry(nod * .7 - lean * .45 - curl * .6)}
+                                         ("Thigh", "Calf", "Foot", "Clavicle", "Upperarm", "Forearm", "Hand")))}
+        curls = self._fingers()
+        (up, round_), (chest_up, chest_round) = pose["hips"], pose["chest"]
+        untwist = rz((chest_round - round_) / 2) @ rx((chest_up - up) / 2)       # the spine shares what hips and chest differ by
+        extra = {"Spine1": untwist @ ry(curl * .5), "Spine2": untwist @ ry(curl * .5 - lean * .15), "Neck": ry(nod * .3),
+                 "Head": rz(turn - chest_round) @ rx(tilt - chest_up) @ ry(nod * .7 - lean * .45 - curl * .6)}
         hip = self.joint("Hip")
         out = {}
-        preset = {"Hip": about(hip + Vector(pose["hip"]) * self.leg_scale, ry(lean), hip, self.rest[self.bone("Hip")])}
+        preset = {"Hip": about(hip + Vector(pose["hip"]) * self.leg_scale, ry(lean) @ rz(round_) @ rx(up), hip, self.rest[self.bone("Hip")])}
         for actual in self.order:
             p, n = self.parent[actual], own.get(actual)
             base = out[p] @ self.rest[p].inverted() @ self.rest[actual] if p else self.rest[actual].copy()
             pos = base.translation.copy()
             if n is None:
+                if actual in curls and pose["grip"]:
+                    axis, most = curls[actual]
+                    now = base.to_3x3() @ self.rest[actual].to_3x3().inverted() @ axis
+                    base = about(pos, Matrix.Rotation(rad(most * pose["grip"]), 3, now), pos, base)
                 out[actual] = base
                 continue
             if n in preset:
@@ -541,14 +634,18 @@ class Character:
                 x, y, z, up = pose[key]
                 stand = Vector(self.REST_POSE[key][:3])       # keys move the foot from where this rig stands
                 target = foot0 + (Vector((x, y, z)) - stand) * self.leg_scale
+                target.x += pose["under"] * (self.joint(n).x - foot0.x)
                 knee, ankle = self._ik(pos, target, (knee0 - self.joint(n)).length,
-                                       (foot0 - knee0).length, Vector((1, sign * .12, .55)))
+                                       (foot0 - knee0).length, Vector((1, sign * .12 * pose["knees"], .55)))
                 side = Vector((0, 1, 0))
                 r1 = basis(knee - pos, side) @ basis(knee0 - self.joint(n), side).transposed()
                 r2 = basis(ankle - knee, side) @ basis(foot0 - knee0, side).transposed()
                 out[actual] = about(pos, r1, self.joint(n), self.rest[actual])
                 preset[f"{s}_Calf"] = about(knee, r2, knee0, self.rest[self.bone(f"{s}_Calf")])
                 preset[f"{s}_Foot"] = about(ankle, rz(sign * self.toe_out) @ ry(-up), foot0, self.rest[self.bone(f"{s}_Foot")])
+            elif n.endswith("_Clavicle"):
+                ahead, lift = pose["shoulder_l" if s == "L" else "shoulder_r"]
+                out[actual] = about(pos, rz(-sign * ahead) @ rx(sign * lift), pos, base)
             elif n.endswith("_Upperarm"):
                 elbow0, hand0 = self.joint(f"{s}_Forearm"), self.joint(f"{s}_Hand")
                 target = pos + Vector(pose["hand_l" if s == "L" else "hand_r"]) * self.arm_scale
@@ -556,8 +653,28 @@ class Character:
                                        Vector((-.4, sign * pose["elbows"], -.2 - (1 - pose["elbows"]))))
                 r1 = (elbow0 - self.joint(n)).rotation_difference(elbow - pos).to_matrix()
                 r2 = (hand0 - elbow0).rotation_difference(hand - elbow).to_matrix()
+                fore, away, bend, inward, free = pose["swing_l" if s == "L" else "swing_r"]
+                flex, back = pose["wrist_l" if s == "L" else "wrist_r"]
+                turn = rz(chest_round)                           # the arms hang from the chest and turn with it
+                upper0, lower0, ahead0 = elbow0 - self.joint(n), hand0 - elbow0, Vector((1, 0, 0))
+
+                def limb(f, o):
+                    """Direction of a limb that hangs down, swung f forward and o outward, and the side of it that faces front."""
+                    f, o = rad(f), rad(o)
+                    return (turn @ Vector((math.sin(f) * math.cos(o), sign * math.sin(o), -math.cos(f) * math.cos(o))),
+                            turn @ Vector((math.cos(f), 0, math.sin(f))))
+                if free:
+                    (d1, f1), (d2, f2) = limb(fore, away), limb(fore + bend, -inward)
+                    s1 = basis(d1, f1) @ basis(upper0, ahead0).transposed()
+                    s2 = Matrix.Rotation(rad(sign * back), 3, d2) @ basis(d2, f2) @ basis(lower0, ahead0).transposed()
+                    r1 = r1.to_quaternion().slerp(s1.to_quaternion(), free).to_matrix()
+                    r2 = r2.to_quaternion().slerp(s2.to_quaternion(), free).to_matrix()
+                    elbow = pos + r1 @ upper0
                 out[actual] = about(pos, r1, self.joint(n), self.rest[actual])
                 preset[f"{s}_Forearm"] = about(elbow, r2, elbow0, self.rest[self.bone(f"{s}_Forearm")])
+                if flex:
+                    hinge = (r2 @ lower0).cross(r2 @ ahead0).normalized()
+                    preset[f"{s}_Hand"] = about(elbow + r2 @ lower0, Matrix.Rotation(rad(flex), 3, hinge) @ r2, hand0, self.rest[self.bone(f"{s}_Hand")])
             else:
                 out[actual] = base
         return out

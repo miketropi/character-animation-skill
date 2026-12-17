@@ -4,7 +4,7 @@ description: Turn a character idea or reference picture into an animated charact
 license: MIT, except the Star Girl character (see NOTICE.md)
 compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES Python 3.13 or 3.11 exactly, the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # Character animation pipeline
@@ -64,7 +64,7 @@ it to the user. Show your own best version, not the first one. A wrong proportio
 full re-render of every action at gate 4. If nobody can answer at a gate, keep the picture to show later and go on.
 
 ### 1. Brief
-Collect the reference or idea, the personality, the list of actions, the target (game, web, video) and the look (toon, pixel, or 3d: the model's own textures with real light).
+Collect the reference or idea, the personality and how the character carries itself (feminine, masculine or neutral moves), the list of actions, the target (game, web, video) and the look (toon, pixel, or 3d: the model's own textures with real light).
 Ask for what is missing in one message. The target decides the output: a game gets sprite sheets (pixel or toon; ask whether the engine needs a fixed frame size), a web page or app
 gets `--webp` with transparency, a video gets the film route. If the reference shows
 someone else's character, say once that they need the artist's permission to publish or sell it, then carry on.
@@ -98,7 +98,8 @@ Look at `contact_sheet.png` yourself before the user does. It has two rows per a
 ### 5. Animation (gate 4)
 Ready-made actions live in `scripts/actions.py`: `idle`, `wave`, `walk`, `run`, `jump`, `surprised`, `angry`, `curious`,
 `skeptical`, `wink`, `sit_down`, `sit_loop`. `walk` and `run` loop on the spot, so the game moves the sprite. Pick or invent actions that suit the personality in the brief, not only generic ones.
-For a new one, read `references/animation.md`. Put your own in a dict called `ACTIONS` in
+`MOVES = "feminine"` or `"masculine"` in the character file carries all of them
+differently. For a new one, and for choosing the moves, read `references/animation.md`. Put your own in a dict called `ACTIONS` in
 the character file. Show the contact sheet or a rough video for timing first, then
 render the final frames.
 
