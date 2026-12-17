@@ -3,7 +3,10 @@
 Run with the `bpy` module (pip install bpy) or inside Blender (blender -b -P script.py).
 Conventions: the character is about 1 unit tall, stands on z=0, faces +X, and its LEFT side is +Y.
 """
+import contextlib
 import math
+import os
+import sys
 
 import bpy
 import numpy as np
@@ -40,6 +43,20 @@ def lin(hex_color):
 def smooth(t):
     t = min(max(t, 0), 1)
     return t * t * (3 - 2 * t)
+
+
+@contextlib.contextmanager
+def quiet():
+    """Blender logs a line per saved frame, which buries warnings. Errors on stderr still show."""
+    sys.stdout.flush()
+    keep, null = os.dup(1), os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null, 1)
+    try:
+        yield
+    finally:
+        os.dup2(keep, 1)
+        os.close(keep)
+        os.close(null)
 
 
 class Character:
@@ -81,8 +98,17 @@ class Character:
         self.mats, self.faces, self.slots, self._tag = {}, {}, {}, ("base", "body")
         self._render_setup()
 
+    # Imported rigs override these: their bone names, and limb lengths relative to the built-in skeleton.
+    names = {}
+    leg_scale = arm_scale = 1.0
+    toe_out = 6
+
+    def bone(self, name):
+        """The rig's own name for a standard bone such as 'L_Calf' or 'Spine1'."""
+        return self.names.get(name, name)
+
     def joint(self, name):
-        return self.rest[name].translation.copy()
+        return self.rest[self.bone(name)].translation.copy()
 
     # ------------------------------------------------------------ materials
 
@@ -115,7 +141,7 @@ class Character:
         if image:
             t = nodes.new("ShaderNodeTexImage")
             t.name = "FACE"
-            t.image = bpy.data.images.load(str(image), check_existing=True)
+            t.image = bpy.data.images.load(os.path.abspath(image), check_existing=True)
             cur = t.outputs[0]
         if shade:
             g, d = nodes.new("ShaderNodeNewGeometry"), nodes.new("ShaderNodeVectorMath")
@@ -135,7 +161,7 @@ class Character:
             link(cur, em.inputs[0])
         if mask:
             t, clear, x = (nodes.new(f"ShaderNode{k}") for k in ("TexImage", "BsdfTransparent", "MixShader"))
-            t.image = bpy.data.images.load(str(mask), check_existing=True)
+            t.image = bpy.data.images.load(os.path.abspath(mask), check_existing=True)
             link(t.outputs["Alpha"], x.inputs[0])
             link(clear.outputs[0], x.inputs[1])
             link(em.outputs[0], x.inputs[2])
@@ -145,11 +171,20 @@ class Character:
 
     def load_faces(self, paths):
         """paths: {expression: png}. The first one becomes the material named 'face'."""
-        self.faces = {k: bpy.data.images.load(str(p), check_existing=True) for k, p in paths.items()}
+        self.faces = {k: bpy.data.images.load(os.path.abspath(p), check_existing=True) for k, p in paths.items()}
         self.material("face", "#ffffff", image=next(iter(paths.values())))
 
+    FACE_FALLBACK = {"curious_up": "curious", "eyeroll": "skeptical", "curious": "surprised", "skeptical": "angry",
+                     "wink": "happy", "happy": "idle", "oof": "blink"}
+
+    def face_image(self, name):
+        """The drawing for an expression, or the closest one this character has."""
+        while name not in self.faces:
+            name = self.FACE_FALLBACK.get(name, "idle")
+        return self.faces[name]
+
     def set_face(self, name):
-        self.mats["face"].node_tree.nodes["FACE"].image = self.faces[name]
+        self.mats["face"].node_tree.nodes["FACE"].image = self.face_image(name)
 
     # ------------------------------------------------------------ meshes
 
@@ -169,9 +204,15 @@ class Character:
             layer = me.uv_layers.new()
             for lp in me.loops:
                 layer.data[lp.index].uv = uv(me.vertices[lp.vertex_index].co)
+            if mat == "face":                                # front only; the corner of the drawing is plain skin
+                for p in me.polygons:
+                    if p.center.x < 0:
+                        for i in p.loop_indices:
+                            layer.data[i].uv = (.02, .02)
         for i, v in enumerate(me.vertices):
             for bone, w in (weights(v.co) if callable(weights) else {weights: 1}).items():
                 if w > 0:
+                    bone = self.bone(bone)
                     if bone not in self.rest:
                         raise KeyError(f"mesh {name!r} is weighted to unknown bone {bone!r}")
                     g = o.vertex_groups.get(bone) or o.vertex_groups.new(name=bone)
@@ -262,6 +303,47 @@ class Character:
                     for v in o.data.vertices:
                         v.co = pivot + (v.co - pivot) * k
 
+    def proportions(self, legs=1.0, wide=0.0, deep=1.0):
+        """Reshape the finished body and its skeleton together. Call it after building, before wear().
+
+        legs: leg length, .7 for a stocky or small child. wide: extra half-width of body and stance, .02 is stout.
+        deep: torso thickness from chest to back. The head keeps its size, so use scale_head for that.
+        """
+        hip = self.joint("Hip").z
+
+        def move(p):
+            x, y, z = p
+            if abs(y) > 1e-9:                                # widen the trunk, carry the arms outward, spare neck and head
+                y += math.copysign(wide * smooth(abs(y) / .05) * (1 - smooth((z - .66) / .05)), y)
+            x *= 1 + (deep - 1) * smooth((z - hip + .08) / .06) * (1 - smooth((z - .62) / .06))
+            z = z if z < .07 else .07 + (z - .07) * legs if z < hip else z - (hip - .07) * (1 - legs)
+            return Vector((x, y, z))
+
+        for items in self.slots.values():
+            for o in (o for objs in items.values() for o in objs):
+                for v in o.data.vertices:
+                    v.co = move(v.co)
+        bpy.context.view_layer.objects.active = self.arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        for b in self.arm.data.edit_bones:
+            b.head, b.tail = move(b.head), move(b.tail)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        self.rest = {b.name: b.matrix_local.copy() for b in self.arm.data.bones}
+        self.leg_scale *= legs
+
+    def in_pose(self, pose, bone):
+        """Matrix from a point in the posed character to the place to build it, so a prop lands right in the hands.
+
+        pose: a key as in ACTIONS. m = c.in_pose(HOLD, "R_Hand"); c.ball("loaf", m @ c.joint_in(HOLD, "R_Hand"),
+        (.05, .09, .04), "crust", "R_Hand", rot=m.to_3x3())
+        """
+        b = self.bone(bone)
+        return self.rest[b] @ self._solve({**self.REST_POSE, **pose})[b].inverted()
+
+    def joint_in(self, pose, name):
+        """Where a joint is while the character holds this pose."""
+        return self._solve({**self.REST_POSE, **pose})[self.bone(name)].translation.copy()
+
     def wear(self, **choice):
         """wear(hair='bob', top='hoodie', bag=None): show one item per slot and hide the rest."""
         for slot, items in self.slots.items():
@@ -282,6 +364,7 @@ class Character:
         head=(0, 0, 0),           # degrees: nod down, turn left, tilt
         foot_l=(0, .05, .06, 0), foot_r=(0, -.05, .06, 0),          # ankle x, y, z in world space, toe-up degrees
         hand_l=(.015, .075, -.16), hand_r=(.015, -.075, -.16),      # wrist relative to its shoulder
+        elbows=1,                 # 1: elbows point out to the sides, 0: they hang down, as when running
     )
 
     def animate(self, name, keys, length, loop=False, layer=None, spring=9.0, fps=24):
@@ -383,43 +466,52 @@ class Character:
 
         nod, turn, tilt = pose["head"]
         lean, curl = pose["lean"], pose["curl"]
+        own = {self.bone(n): n for n in ("Hip", "Spine1", "Spine2", "Neck", "Head", *(f"{s}_{p}" for s in "LR" for p in
+                                         ("Thigh", "Calf", "Foot", "Upperarm", "Forearm", "Hand")))}
         extra = {"Spine1": ry(curl * .5), "Spine2": ry(curl * .5 - lean * .15), "Neck": ry(nod * .3),
                  "Head": rz(turn) @ rx(tilt) @ ry(nod * .7 - lean * .45 - curl * .6)}
         hip = self.joint("Hip")
-        out, preset = {}, {"Hip": about(hip + Vector(pose["hip"]), ry(lean), hip, self.rest["Hip"])}
-        for n in self.order:
-            p = self.parent[n]
-            base = out[p] @ self.rest[p].inverted() @ self.rest[n] if p else self.rest[n].copy()
+        out = {}
+        preset = {"Hip": about(hip + Vector(pose["hip"]) * self.leg_scale, ry(lean), hip, self.rest[self.bone("Hip")])}
+        for actual in self.order:
+            p, n = self.parent[actual], own.get(actual)
+            base = out[p] @ self.rest[p].inverted() @ self.rest[actual] if p else self.rest[actual].copy()
             pos = base.translation.copy()
+            if n is None:
+                out[actual] = base
+                continue
             if n in preset:
-                out[n] = preset[n]
+                out[actual] = preset[n]
                 continue
             if n in extra:
-                out[n] = about(pos, extra[n], pos, base)
+                out[actual] = about(pos, extra[n], pos, base)
                 continue
             s, sign = n[0], 1 if n.startswith("L_") else -1
             if n.endswith("_Thigh"):
                 knee0, foot0 = self.joint(f"{s}_Calf"), self.joint(f"{s}_Foot")
-                x, y, z, up = pose["foot_l" if s == "L" else "foot_r"]
-                knee, ankle = self._ik(pos, Vector((x, y, z)), (knee0 - self.joint(n)).length,
+                key = "foot_l" if s == "L" else "foot_r"
+                x, y, z, up = pose[key]
+                stand = Vector(self.REST_POSE[key][:3])       # keys move the foot from where this rig stands
+                target = foot0 + (Vector((x, y, z)) - stand) * self.leg_scale
+                knee, ankle = self._ik(pos, target, (knee0 - self.joint(n)).length,
                                        (foot0 - knee0).length, Vector((1, sign * .12, .55)))
                 side = Vector((0, 1, 0))
                 r1 = basis(knee - pos, side) @ basis(knee0 - self.joint(n), side).transposed()
                 r2 = basis(ankle - knee, side) @ basis(foot0 - knee0, side).transposed()
-                out[n] = about(pos, r1, self.joint(n), self.rest[n])
-                preset[f"{s}_Calf"] = about(knee, r2, knee0, self.rest[f"{s}_Calf"])
-                preset[f"{s}_Foot"] = about(ankle, rz(sign * 6) @ ry(-up), foot0, self.rest[f"{s}_Foot"])
+                out[actual] = about(pos, r1, self.joint(n), self.rest[actual])
+                preset[f"{s}_Calf"] = about(knee, r2, knee0, self.rest[self.bone(f"{s}_Calf")])
+                preset[f"{s}_Foot"] = about(ankle, rz(sign * self.toe_out) @ ry(-up), foot0, self.rest[self.bone(f"{s}_Foot")])
             elif n.endswith("_Upperarm"):
                 elbow0, hand0 = self.joint(f"{s}_Forearm"), self.joint(f"{s}_Hand")
-                target = pos + Vector(pose["hand_l" if s == "L" else "hand_r"])
+                target = pos + Vector(pose["hand_l" if s == "L" else "hand_r"]) * self.arm_scale
                 elbow, hand = self._ik(pos, target, (elbow0 - self.joint(n)).length, (hand0 - elbow0).length,
-                                       Vector((-.4, sign, -.2)))
+                                       Vector((-.4, sign * pose["elbows"], -.2 - (1 - pose["elbows"]))))
                 r1 = (elbow0 - self.joint(n)).rotation_difference(elbow - pos).to_matrix()
                 r2 = (hand0 - elbow0).rotation_difference(hand - elbow).to_matrix()
-                out[n] = about(pos, r1, self.joint(n), self.rest[n])
-                preset[f"{s}_Forearm"] = about(elbow, r2, elbow0, self.rest[f"{s}_Forearm"])
+                out[actual] = about(pos, r1, self.joint(n), self.rest[actual])
+                preset[f"{s}_Forearm"] = about(elbow, r2, elbow0, self.rest[self.bone(f"{s}_Forearm")])
             else:
-                out[n] = base
+                out[actual] = base
         return out
 
     def _swing(self, solved, loop, strength, fps):
@@ -488,7 +580,8 @@ class Character:
         if face:
             self.set_face(face)
         self.scene.render.filepath = str(path)
-        bpy.ops.render.render(write_still=True)
+        with quiet():
+            bpy.ops.render.render(write_still=True)
 
     def save(self, path):
         for slot, items in self.slots.items():

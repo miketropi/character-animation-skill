@@ -8,10 +8,10 @@ from pathlib import Path
 
 import cairosvg
 
-EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof")
+EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink")
 
 
-def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3a36", pixel=False, eye_gap=165):
+def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3a36", pixel=False, eye_gap=165, extra=""):
     left, right = 500 - eye_gap, 500 + eye_gap
     w = 34 if pixel else 15
     line = f'stroke="{ink}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" fill="none"'
@@ -28,6 +28,19 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         elif expression == "angry":
             out.append(f'<path d="M{x - s * 95} 500H{x + s * 95}V530L{x - s * 95} 600Z" fill="{skin}"/>'
                        f'<path d="M{x - s * 70} 585L{x + s * 75} 515" {line.replace(str(w), str(w + 10), 1)}/>')
+        elif expression == "curious":                         # both eyes up and to one side, far brow raised
+            out.append(f'<ellipse cx="{x}" cy="612" rx="76" ry="84" fill="#fff" stroke="{ink}" stroke-width="{0 if pixel else 9}"/>'
+                       f'<ellipse cx="{x + 26}" cy="588" rx="36" ry="44" fill="{ink}"/>'
+                       f'<path d="M{x - 40} {492 - s * 26}Q{x} {462 - s * 26} {x + 40} {492 - s * 26}" {line}/>')
+        elif expression == "skeptical":                       # heavy lids, side-eye, one brow up and one down
+            out.append(f'<ellipse cx="{x}" cy="625" rx="74" ry="62" fill="#fff"/><ellipse cx="{x + 28}" cy="630" rx="32" ry="42" fill="{ink}"/>'
+                       f'<rect x="{x - 95}" y="540" width="190" height="72" fill="{skin}"/><path d="M{x - 78} 612H{x + 78}" {line}/>'
+                       f'<path d="M{x - 45} {545 if s < 0 else 478}L{x + 45} {562 if s < 0 else 470}" {line}/>')
+        elif expression == "wink" and s > 0:
+            out.append(f'<ellipse cx="{x}" cy="615" rx="50" ry="76" fill="{ink}"/><circle cx="{x + 15}" cy="584" r="{20 if pixel else 16}" fill="#fff"/>'
+                       f'<path d="M{x - 38} 478Q{x} 450 {x + 38} 478" {line}/>')
+        elif expression == "wink":
+            out.append(f'<path d="M{x - 58} 640Q{x} 575 {x + 58} 640M{x - 34} 515Q{x} 497 {x + 34} 515" {line}/>')
         elif expression == "blink":
             out.append(f'<path d="M{x - 55} 625Q{x} 665 {x + 55} 625M{x - 34} 505Q{x} 487 {x + 34} 505" {line}/>')
         elif expression == "happy":
@@ -43,12 +56,18 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         "happy": f'<path d="M435 752H565Q555 835 500 835Q445 835 435 752Z" fill="{mouth}"/>',
         "surprised": f'<ellipse cx="500" cy="795" rx="34" ry="46" fill="{mouth}"/>',
         "angry": f'<path d="M448 800Q500 750 552 800" {lips}/>',
+        "curious": f'<ellipse cx="500" cy="785" rx="20" ry="22" fill="{mouth}"/>',
+        "skeptical": f'<path d="M448 792Q505 792 552 762" {lips}/>',
+        "wink": f'<path d="M425 748H575Q565 846 500 846Q435 846 425 748Z" fill="{mouth}"/><path d="M425 748H575L570 776H430Z" fill="#fff"/>',
         "oof": f'<path d="M445 785Q472 760 500 785T555 785" {lips}/>',
     }[expression])
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">{"".join(out)}</svg>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">{"".join(out)}{extra}</svg>'
 
 
 def make_all(folder, pixel=False, **colors):
+    """extra: SVG drawn over every expression, such as glasses or freckles; or a function(pixel) that returns it."""
+    if callable(colors.get("extra")):
+        colors["extra"] = colors["extra"](pixel)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     paths = {}

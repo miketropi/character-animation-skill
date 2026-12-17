@@ -16,12 +16,18 @@ The character in the video is the one in this repo, built, rigged and rendered w
 
 ![Star Girl in toon and pixel style, going through five actions](docs/demo.gif)
 
-These are the five built-in actions, straight from `render.py`: model, skeleton, motion and faces. No Blender window and no GPU needed.
+These are five of the twelve built-in actions, straight from `render.py`: model, skeleton, motion and faces. No Blender window and no GPU needed.
+
+![Biscuit the baker in toon and pixel style, going through six actions](docs/biscuit.gif)
+
+Biscuit started as a short description of a baker boy. Presenting the loaf is an action of his own, see [`example_baker.py`](skills/character-animation-pipeline/scripts/example_baker.py).
 
 ## What it does
 
 - **Plans the work** in steps with a picture to approve at each one, so mistakes are caught early
 - **Builds or generates the model**: simple characters in Blender through Python, detailed ones through the Tripo MCP server (optional)
+- **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 11 expressions
+- **Renders 4 or 8 directions** for top-down games
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
 - **Exports** transparent sprite sheets, JSON frame data, MP4 previews and a `.blend` file
@@ -63,6 +69,7 @@ pip install -r scripts/requirements.txt
 
 python scripts/render.py --out out                                        # key poses of every action
 python scripts/render.py --out out --actions idle,angry --style toon      # sprites and video
+python scripts/render.py --out out --actions walk,run --directions 8       # top-down game
 python scripts/render.py --out out --wardrobe                             # every outfit
 python scripts/render.py --out out --character scripts/example_star_girl.py \
     --actions sit_down,sit_loop --style pixel --wear hair=ponytail,top=bear,bottom=culottes
@@ -77,11 +84,18 @@ python scripts/glb_tool.py inspect model.glb                              # what
 skills/character-animation-pipeline/
 ├── SKILL.md                     workflow the agent follows
 ├── references/                  animation, wardrobe, styles, Tripo
+├── tests/                       quick self-check, no framework needed
 └── scripts/
     ├── charkit.py               skeleton, meshes, toon materials, IK, hair physics
     ├── example_character.py     Pip, a simple template; copy it to make your own
+    ├── example_baker.py         Biscuit: stout body, glasses, a prop and his own action
     ├── example_star_girl.py     Star Girl, the showcase above
-    ├── actions.py               idle, surprised, angry, sit_down, sit_loop
+    ├── example_imported.py      template for a generated, rigged GLB
+    ├── imported.py              load that GLB with the same actions, styles and slots
+    ├── faceplate.py             erase a painted face
+    ├── facekit.py               draw 11 expressions in its place
+    ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
+    ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting
     ├── faces.py                 2D expressions
     ├── pixelate.py              frames to pixel art
     ├── render.py                command line entry point
@@ -92,13 +106,14 @@ skills/character-animation-pipeline/
 
 - The built-in modeller is for simple, rounded, flat-coloured characters, not realistic ones
 - Two-legged characters only
+- The clothes a generated model comes with are fused to it; only extras such as bags can be swapped
 - No cloth simulation, so skirts and long coats are not a good fit
 - Toon materials are for rendering; a real-time 3D engine needs its own shader
 
 ## License
 
-The code and the sample character Pip are released under the [MIT License](LICENSE).
+The code and the sample characters Pip and Biscuit are released under the [MIT License](LICENSE).
 
-**Star Girl is not.** Her character design is © Bina and is shown here with permission. That covers `example_star_girl.py`, the images and videos in `docs/`, and anything rendered from them. You can run the example to learn from it; ask the artist before using the character in your own work. See [NOTICE.md](NOTICE.md).
+**Star Girl is not.** Her character design is © Bina and is shown here with permission. That covers `example_star_girl.py`, the images and videos in `docs/` except `docs/biscuit.gif`, and anything rendered from them. You can run the example to learn from it; ask the artist before using the character in your own work. See [NOTICE.md](NOTICE.md).
 
 Models and motion you get from third-party services keep their own terms.

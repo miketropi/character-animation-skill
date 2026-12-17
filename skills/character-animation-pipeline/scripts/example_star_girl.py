@@ -78,6 +78,19 @@ def make_faces(folder, pixel=False):
         # the skin-coloured wedge cuts the top of the eyes, then the thick brow sits on its edge
         "angry": eyes((94, 100) if pixel else (92, 90), (50, 66) if pixel else (42, 66), lambda s: -s * 15, lid=False) + scowl()
                  + f'<path d="M458 815Q500 775 542 815" {_stroke(32 if pixel else 13, LIP)}/>',
+        "curious": eyes((106, 112) if pixel else (102, 106), (50, 66) if pixel else (40, 58), lambda s: 34, lid=not pixel)
+                   + (f'<path d="M{left - 45} 515H{left + 45}M{right - 45} 470H{right + 45}" {_stroke(32)}/>' if pixel else
+                      f'<ellipse cx="{left + 15}" cy="508" rx="22" ry="11" fill="{INK}"/><ellipse cx="{right - 15}" cy="462" rx="24" ry="11" fill="{INK}"/>')
+                   + '<ellipse cx="500" cy="806" rx="20" ry="22" fill="#7c2323"/>',
+        "skeptical": eyes((94, 92) if pixel else (92, 84), (48, 60) if pixel else (42, 60), lambda s: 34, lid=False)
+                     + "".join(f'<rect x="{x - 125}" y="535" width="250" height="108" fill="{SKIN}"/><path d="M{x - 96} 643H{x + 96}" {_stroke(32 if pixel else 13)}/>'
+                               for x, _ in pair)
+                     + f'<path d="M{left - 45} 582L{left + 50} 602M{right - 50} 512L{right + 45} 502" {_stroke(32 if pixel else 17)}/>'
+                     + f'<path d="M452 812Q505 812 552 784" {_stroke(30 if pixel else 11, LIP)}/>',
+        "wink": f'<path d="M{left - 80} 690Q{left} 590 {left + 80} 690" {_stroke(w)}/>'
+                + _eye(right, 1, (94, 100) if pixel else (92, 92), (52, 74) if pixel else (46, 72), 0, pixel)
+                + (brows(500) * (not pixel)) + f'<path d="M428 772H572Q562 862 500 862Q438 862 428 772Z" fill="{LIP}"/>'
+                + '<path d="M428 772H572L567 800H433Z" fill="#fff"/>',
         "oof": "".join(f'<path d="M{x + s * 65} 600L{x - s * 52} 660L{x + s * 65} 720" {_stroke(w + 2)}/>' for x, s in pair)
                + brows(540) * (not pixel) + f'<path d="M462 808Q482 790 500 808T538 808" {_stroke(w, LIP)}/>',
     }
