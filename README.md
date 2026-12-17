@@ -2,9 +2,21 @@
 
 An [Agent Skill](https://agentskills.io) that takes a character from an idea or a picture to animated 2D or pixel-art sprites, using a 3D rig behind the scenes.
 
+[![Promo: from an idea to a rigged, animated, dressed-up and pixelated character](docs/promo_preview.webp)](https://pub-0645c3b9d3674132af6b362484df0f3c.r2.dev/character-animation-skill/character_animation_skill_promo_en.mp4)
+
+<p align="center">
+  <b>Watch with sound (17 s):</b>
+  <a href="https://pub-0645c3b9d3674132af6b362484df0f3c.r2.dev/character-animation-skill/character_animation_skill_promo_en.mp4">English</a> ·
+  <a href="https://pub-0645c3b9d3674132af6b362484df0f3c.r2.dev/character-animation-skill/character_animation_skill_promo_vi.mp4">Vietnamese</a>
+</p>
+
+The character in the video is the one in this repo, built, rigged and rendered with the code here. Titles and music were added afterwards, and the voices are from ElevenLabs. Character design by **Bina**, used with permission.
+
+## See it
+
 ![Star Girl in toon and pixel style, going through five actions](docs/demo.gif)
 
-The model, skeleton, motion and faces above all come from the scripts in this repo. No Blender window and no GPU needed. Character design by **Bina**, used with permission.
+These are the five built-in actions, straight from `render.py`: model, skeleton, motion and faces. No Blender window and no GPU needed.
 
 ## What it does
 
@@ -81,6 +93,6 @@ skills/character-animation-pipeline/
 
 The code and the sample character Pip are released under the [MIT License](LICENSE).
 
-**Star Girl is not.** Her character design is © Bina and is shown here with permission. That covers `example_star_girl.py`, the images in `docs/`, and anything rendered from them. You can run the example to learn from it; ask the artist before using the character in your own work. See [NOTICE.md](NOTICE.md).
+**Star Girl is not.** Her character design is © Bina and is shown here with permission. That covers `example_star_girl.py`, the images and videos in `docs/`, and anything rendered from them. You can run the example to learn from it; ask the artist before using the character in your own work. See [NOTICE.md](NOTICE.md).
 
 Models and motion you get from third-party services keep their own terms.
