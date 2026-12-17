@@ -2,7 +2,7 @@
 name: character-animation-pipeline
 description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon or pixel art. Covers the character sheet, choosing between an AI 3D model (Tripo via MCP) and a model built in Blender with Python, rigging, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
 license: MIT, except the Star Girl character (see NOTICE.md)
-compatibility: Needs Python with bpy (headless Blender), numpy, pillow and cairosvg. ffmpeg for MP4 previews. Tripo MCP is optional and only used for detailed models.
+compatibility: Designed for Claude models (tested with Claude Opus 5.5). Needs Python with bpy (headless Blender), numpy, pillow and cairosvg. ffmpeg for MP4 previews. Tripo MCP is optional and only used for detailed models.
 metadata:
   version: "1.0.0"
 ---

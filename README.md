@@ -28,6 +28,12 @@ These are the five built-in actions, straight from `render.py`: model, skeleton,
 
 ![Five looks on the same skeleton](docs/wardrobe.png)
 
+## Works best with Claude
+
+Built and tested with **Claude Opus 5.5**, and designed for Anthropic's Claude models, in Claude Code or the Claude app. The workflow relies on the model looking at its own renders and fixing what it sees, so pick a model that can read images and run code.
+
+The skill follows the open Agent Skills format, so other agents can load it too, but they have not been tested.
+
 ## Install
 
 **Any agent that supports skills**, with the [skills CLI](https://github.com/vercel-labs/skills):
