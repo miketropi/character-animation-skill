@@ -4,10 +4,10 @@
   "plugins": [
     {
       "name": "character-animation",
-      "description": "Design, rig, animate and dress characters in 3D, rendered as flat 2D or pixel art.",
+      "description": "Design, rig, animate and dress characters in 3D, rendered as flat 2D or pixel art, and make them talk with native voices and lip sync.",
       "source": "./",
       "strict": false,
-      "skills": ["./skills/character-animation-pipeline"]
+      "skills": ["./skills/character-animation-pipeline", "./skills/voice-performance"]
     }
   ]
 }

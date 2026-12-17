@@ -1,9 +1,11 @@
 # Generating and rigging with Tripo (MCP)
 
-Use this route for detailed characters. Tool names are those of the Tripo Studio MCP server; check what the
+This is the standard route. Tool names are those of the Tripo Studio MCP server; check what the
 session offers, because names, plans and prices change.
 
 ## Before spending credits
+- **Ask before each spend that depends on a picture**: the user approves the reference and the four views before the model is made from
+  them. Prices are not always reported by the tools; say so rather than guess a number.
 - Check that the plan allows **model export** through MCP. In our tests a Free account could generate and rig but not
   export, so the credits were spent and the mesh stayed out of reach. A Pro account exported a rigged GLB.
 - Model files, previews and uploads can sit on different hosts. If the workspace blocks outbound traffic, find out
@@ -24,9 +26,14 @@ session offers, because names, plans and prices change.
    arms and legs are separate. Do not rig a model whose arms are fused to the body. Do not worry about the eyes or
    small lettering, which are often garbled; both get redrawn below. If a task stays in `submit` for over ten minutes,
    tell the user before cancelling, since a refund is not certain.
-5. **Rig**: `tripo_rig_model`, topology `biped`. Choose the `spec` for the target, such as `mixamo`, `unity` or `unreal`.
+5. **Rig**: `tripo_rig_model`, topology `biped`, and **leave `spec` out**: the default Tripo skeleton is the one `imported.py` was made for. A `mixamo`,
+   `unity` or `unreal` skeleton is only for a user who will animate in that engine instead.
 6. **Motion (optional)**: `tripo_list_motion_presets`, then `tripo_retarget_model`, one at a time. These move bones
    only. There is no facial expression in them, and preset names describe the mood loosely, so watch each clip.
+   **Animals on two legs** (a fox, a cat reporter) work when they stand like a person. Take the **tail** out of the picture, since it fuses
+   to the legs, and add it afterwards with bones of its own (below). Keep big ears short of the shoulders. Ask for a flat, front-facing
+   face with a small muzzle: the drawn face is projected from the front, so a long snout distorts it. This has not been tested as widely as
+   human faces, so look twice at gate 2. Four-legged animals are outside this skill.
 7. **Export**: `tripo_export_model` (glb), then `tripo_get_model_export`. Run `scripts/glb_tool.py inspect` on the
    file and confirm `meshes` is above 0 before promising anything.
 
@@ -62,7 +69,17 @@ the Tripo bone names, bakes the transforms, scales to height 1 and stretches the
    - `idle` should look like the original face. Tune `look`, `iris`, `brow_width`, `lashes` and `style`
    Different drawing styles, such as manga eyes, need your own SVG over `work/plate.png`, saved under the same names.
 5. **Repair prints.** Garbled lettering is covered the same way with `add_decal`, at the chest.
-6. **Add the bag and other props** with `part`, `ball` and `tube`, or `attach_glb`. `surface()` finds where the clothes
+6. **Add a tail, ears or a long scarf** with extra bones. They lag behind the body by themselves:
+   ```python
+   TAIL = [(-.07, 0, .42), (-.16, 0, .40), (-.24, 0, .46), (-.28, 0, .56)]          # root to tip, in character heights
+   bones = [(f"Tail{i}", "Hip" if i == 0 else f"Tail{i - 1}", TAIL[i], TAIL[i + 1]) for i in range(3)]
+   c = ImportedCharacter(MODEL, extra_bones=bones)
+   c.material("fur", "#e0772f", "#b9571c")
+   for i in range(3):                                                             # overlapping pieces hide the joints
+       c.tube(f"tail{i}", [TAIL[i], TAIL[i + 1]], [.035 + .012 * i, .047 - .004 * i], "fur", f"Tail{i}")
+   c.load_face_decals(faces, (0, .81), .2)                                        # after the extra parts, as in step 4
+   ```
+7. **Add the bag and other props** with `part`, `ball` and `tube`, or `attach_glb`. `surface()` finds where the clothes
    are, so straps lie on them. Expect small tears where a fused garment bends hard, such as shorts in the sitting pose.
 
 Check the licence of the plan for both the model and the motion presets before commercial use.

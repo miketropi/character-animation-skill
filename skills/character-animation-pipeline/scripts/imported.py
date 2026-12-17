@@ -134,6 +134,10 @@ class ImportedCharacter(Character):
                 mix.inputs[7].default_value = (shade, shade * .97, shade * 1.02, 1)
                 link(mix.outputs[2], em.inputs[0])
                 slot.material = m
+                f = lambda v: v ** (1 / 2.2)  # noqa: E731    the factors above are for linear light
+                self.looks[m.name] = dict(color=[255 * f(min(max(v, 0), 1)) for v in plain[:3]], image=self._bytes(tex) if tex else None,
+                                          uv=next((x.name for x in o.data.uv_layers if x.active_render), None), multiply=True,
+                                          shade=[f(shade), f(shade * .97), f(shade * 1.02)], shade_at=shade_at, decals=[])
 
     def load_face_decals(self, paths, center, width, turn=0, depth=.11):
         """Project drawn expressions onto the head, hiding the face that is baked into the texture.
@@ -179,6 +183,7 @@ class ImportedCharacter(Character):
                 link(em.inputs[0].links[0].from_socket, mix.inputs[6])
                 link(t.outputs["Color"], mix.inputs[7])
                 link(mix.outputs[2], em.inputs[0])
+                self.looks[m.name]["decals"].append(dict(name=name, uv=name, mask=f"{name}_mask", image=self._bytes(image)))
 
     def surface(self, origin, direction, reach=.15, inner=False):
         """Where a ray from inside the body leaves it, and the normal there. For straps, badges and bags.
@@ -245,12 +250,14 @@ class ImportedCharacter(Character):
                     if w:
                         v.co = v.co + (v.co - pivot) * (k - 1) * w
 
-    def set_face(self, name):
-        for o in self.body:
-            for s in o.material_slots:
-                node = s.material.node_tree.nodes.get("FACE")
-                if node:
-                    node.image = self.face_image(name)
+    def show_face(self, image):
+        for m in {s.material for o in self.body for s in o.material_slots}:
+            node = m.node_tree.nodes.get("FACE")
+            if node:
+                node.image = image
+                for d in self.looks[m.name]["decals"]:
+                    if d["name"] == "FACE":
+                        d["image"] = self._bytes(image)
 
     # ------------------------------------------------------------ props
 

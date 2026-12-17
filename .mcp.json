@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "tripo": { "type": "http", "url": "https://msapi.tripo3d.ai/mcp" },
+    "elevenlabs": { "type": "http", "url": "https://api.elevenlabs.io/v1/mcp" }
+  }
+}

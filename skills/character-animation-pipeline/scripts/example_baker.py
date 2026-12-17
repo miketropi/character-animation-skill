@@ -116,6 +116,9 @@ def build(faces, pixel=False):
     return c
 
 
+# For talk.py: gestures only he has. The loaf shows while the gesture lasts.
+GESTURES = {"show_loaf": {"hand_l": HOLD["hand_l"], "hand_r": HOLD["hand_r"], "lean": -5, "lift": .6, "nod": -4, "wear": {"prop": "loaf"}}}
+
 # The loaf is there from the first frame to the last, so the action starts and ends with it already held.
 LOW = dict(lean=3, hand_l=(.10, 0, -.13), hand_r=(.10, 0, -.13))
 ACTIONS = {"present": dict(

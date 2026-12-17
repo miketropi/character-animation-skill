@@ -52,12 +52,12 @@ def build(faces, pixel=False):
     # --- hair: the cap is one ball with the face opening cut away
     def fringe(p):
         if p.x > .03:
-            return p.z > .893 + .018 * abs(math.sin(p.y * 62)) - .55 * max(0, abs(p.y) - .085)
+            return p.z > .879 + .018 * abs(math.sin(p.y * 62)) - .55 * max(0, abs(p.y) - .085)
         return p.z > .79 + max(0, p.x) * 1.5
 
     for item in ("beanie", "buns"):
         c.part("hair", item)
-        c.ball(f"{item}_hair", (-.012, 0, .856), (.12, .13, .122), "brown", "Head", n=120, keep=fringe)
+        c.ball(f"{item}_hair", (-.012, 0, .856), (.12, .13, .122), "brown", "Head", n=140, keep=fringe)
     c.part("hair", "beanie")
     c.ball("beanie_cap", (-.012, 0, .888), (.129, .139, .112), "mustard", "Head", n=96, keep=lambda p: p.z > .915)
     c.tube("beanie_cuff", [(-.012, 0, .902), (-.012, 0, .934)], [(.131, .141), (.126, .135)], "cream", "Head", n=48)

@@ -12,6 +12,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+import fastdraw
+
 # ---------------------------------------------------------------- scene and skeleton
 
 LEFT_BONES = [  # name, parent, head, tail ("L_" is mirrored to "R_")
@@ -96,6 +98,8 @@ class Character:
                 walk(b)
         self.extra = [r[0] for r in extra_bones]
         self.mats, self.faces, self.slots, self._tag = {}, {}, {}, ("base", "body")
+        self._pictures = {}
+        self.looks = {}                                      # the materials again, in the form fastdraw wants
         self._render_setup()
 
     # Imported rigs override these: their bone names, and limb lengths relative to the built-in skeleton.
@@ -167,6 +171,9 @@ class Character:
             link(em.outputs[0], x.inputs[2])
             link(x.outputs[0], out.inputs[0])
         self.mats[name] = m
+        rgb = lambda h: [int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)] if h else None  # noqa: E731
+        self.looks[m.name] = dict(color=rgb(color), shade=rgb(shade), rim=rgb(rim), shade_at=shade_at, rim_at=rim_at,
+                                  image=fastdraw.pixels(image) if image else None, cut=fastdraw.pixels(mask) if mask else None)
         return m
 
     def load_faces(self, paths):
@@ -179,12 +186,27 @@ class Character:
 
     def face_image(self, name):
         """The drawing for an expression, or the closest one this character has."""
-        while name not in self.faces:
+        while name not in self.faces and name != "idle":
             name = self.FACE_FALLBACK.get(name, "idle")
-        return self.faces[name]
+        return self.faces.get(name) or next(iter(self.faces.values()), None)
 
     def set_face(self, name):
-        self.mats["face"].node_tree.nodes["FACE"].image = self.face_image(name)
+        if self.faces:                                       # a model without drawn faces keeps the one it came with
+            self.show_face(self.face_image(name))
+        elif not getattr(self, "_told", False):
+            self._told = True
+            print("WARNING this character has no drawn faces, so its expression will not change; see load_face_decals")
+
+    def show_face(self, image):
+        """Put one Blender image on the face."""
+        self.mats["face"].node_tree.nodes["FACE"].image = image
+        self.looks[self.mats["face"].name]["image"] = self._bytes(image)
+
+    def _bytes(self, image):
+        """The picture's pixels, read once."""
+        if image.name not in self._pictures:
+            self._pictures[image.name] = fastdraw.pixels(image)
+        return self._pictures[image.name]
 
     # ------------------------------------------------------------ meshes
 
@@ -233,7 +255,7 @@ class Character:
         return verts, faces
 
     def ball(self, name, center, radii, mat, weights, uv=None, rot=None, n=36, keep=None):
-        """Ellipsoid. keep(point) -> bool cuts it open, e.g. a hair cap with a fringe (use n=120 for a clean edge)."""
+        """Ellipsoid. keep(point) -> bool cuts it open, e.g. a hair cap with a fringe (use n=120 for fine teeth)."""
         c, rot = Vector(center), rot or Matrix.Identity(3)
         radii = (radii,) * 3 if isinstance(radii, (int, float)) else radii
         rings = [[c + rot @ Vector((radii[0] * math.sin(p) * math.cos(q), radii[1] * math.sin(p) * math.sin(q),
@@ -241,8 +263,28 @@ class Character:
                  for p in np.linspace(.02, math.pi - .02, n // 2)]
         verts, faces = self._rings(rings)
         if keep:
-            faces = [f for f in faces if keep(sum((verts[i] for i in f), Vector()) / len(f))]
+            verts, faces = self._trim(verts, faces, keep)
         return self.mesh(name, verts, faces, mat, weights, uv)
+
+    @staticmethod
+    def _trim(verts, faces, keep):
+        """Drop what keep() rejects and pull the points along the cut onto its edge, so the outline is smooth, not stepped."""
+        inside = [bool(keep(v)) for v in verts]
+        faces = [f for f in faces if any(inside[i] for i in f)]
+        move = {}
+        for f in faces:
+            for i in f:
+                if inside[i]:
+                    continue
+                for j in f:
+                    if inside[j]:
+                        good, bad = verts[j], verts[i]
+                        for _ in range(8):
+                            mid = (good + bad) / 2
+                            good, bad = (mid, bad) if keep(mid) else (good, mid)
+                        if i not in move or (good - verts[i]).length < (move[i] - verts[i]).length:
+                            move[i] = good
+        return [move.get(i, v) for i, v in enumerate(verts)], faces
 
     def tube(self, name, points, radii, mat, weights, n=28, sub=8, caps=True):
         """Smooth tube through points. Each radius is r or (r_front_back, r_side). Limbs, torsos, hair, straps."""
@@ -575,10 +617,38 @@ class Character:
         self.cam.data.ortho_scale = scale
         self.scene.render.resolution_x = self.scene.render.resolution_y = size
 
-    def shot(self, frame, path, face=None):
+    def picture(self, region=(0, 1, 0, 1), smooth=3):
+        """The current frame as (RGBA array, (left, top)), or None when only Cycles can draw this character."""
+        seen = [o for o in self.scene.objects if o.type == "MESH" and not o.hide_render]
+        if not fastdraw.library() or any(o.data.materials[0].name not in self.looks or len(o.data.materials) > 1 for o in seen):
+            return None
+        r = self.scene.render
+        return fastdraw.draw(seen, self.looks, self.cam, (r.resolution_x, r.resolution_y), region, smooth)
+
+    def extent(self):
+        """(left, right, bottom, top) of the current frame on the camera's plane, from the point it looks at, in character heights."""
+        import numpy as np
+        m = np.array(self.cam.matrix_world)
+        deps, box = bpy.context.evaluated_depsgraph_get(), []
+        for o in self.scene.objects:
+            if o.type == "MESH" and not o.hide_render:
+                me = o.evaluated_get(deps).data
+                p = np.empty(len(me.vertices) * 3, np.float32)
+                me.vertices.foreach_get("co", p)
+                p = (p.reshape(-1, 3) - m[:3, 3]) @ m[:3, :2]
+                box.append((*p.min(0), *p.max(0)))
+        x0, y0, x1, y1 = np.array(box).T
+        return float(x0.min()), float(x1.max()), float(y0.min()), float(y1.max())
+
+    def shot(self, frame, path, face=None, smooth=3):
         self.scene.frame_set(int(frame))
         if face:
             self.set_face(face)
+        got = self.picture(smooth=smooth)
+        if got:
+            from PIL import Image
+            Image.fromarray(got[0]).save(path, compress_level=1)
+            return
         self.scene.render.filepath = str(path)
         with quiet():
             bpy.ops.render.render(write_still=True)

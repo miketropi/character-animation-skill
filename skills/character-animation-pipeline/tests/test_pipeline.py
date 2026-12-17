@@ -101,9 +101,110 @@ def check_body():
     assert (m @ hand - c.joint("R_Hand")).length < 1e-4, "a held prop misses the hand"
 
 
+def speech(folder, name, words):
+    """A stand-in recording: a hum for every word, silence for tags and gaps."""
+    import wave
+    rate, end = 16000, words[-1][2] + .4
+    t = np.arange(int(end * rate)) / rate
+    on = sum(((t >= a) & (t < b)).astype(float) for w, a, b in words if not w.startswith("["))
+    with wave.open(str(folder / f"{name}.wav"), "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(rate)
+        f.writeframes((np.sin(2 * np.pi * 180 * t) * on * 9000).astype("<i2").tobytes())
+    row = {"audio": f"{name}.wav", "lang": "vi", "words": [{"text": w, "start": a, "end": b} for w, a, b in words]}
+    (folder / f"{name}.json").write_text(json.dumps(row))
+
+
+def check_speech(folder):
+    """Lips close on b, m, p, open on vowels, rest in silence, and tags become feelings at their own time."""
+    from lipsync import VISEMES, Line, vietnamese
+    from perform import FEELINGS, GESTURES, TAG_WORDS, DrawnFace, Mood, line_moods
+    from talk import REACTIONS
+    for word, want in {"bánh": "M A I", "không": "OO M", "gì": "S I", "quý": "U I", "phở": "F UH", "đẹp": "D E M", "nước": "D W UH"}.items():
+        got = " ".join(v for v, _ in vietnamese(word))
+        assert got == want, f"{word}: {got}, expected {want}"
+    speech(folder, "a", [("[sad]", 0, .05), ("Bánh", .1, .5), ("mì", .6, 1.0), ("[sighs]", 1.4, 2.1), ("[excited]", 2.2, 2.25), ("ba", 2.3, 2.8)])
+    line = Line(folder / "a.json")
+    assert [w["text"] for w in line.words] == ["Bánh", "mì", "ba"] and len(line.tags) == 3
+    for at in (k[0] for k in line.keys if k[1] == "M"):
+        assert any(line.mouth(f / 24) == VISEMES["M"] for f in range(80) if abs(f / 24 - at) < .08), f"lips stay open at {at:.2f}"
+    assert line.mouth(1.7)[1] < .05, "the mouth speaks during a pause"
+    assert max(line.mouth(t)[1] for t in np.arange(.1, .5, .02)) > .5, "the mouth hardly opens on 'a'"
+    mood = Mood(line_moods(line, 0))
+    assert mood.at(.8)["smile"] < -.4 and mood.at(1.9)["open"] < .5 and mood.at(2.8)["smile"] > .8, "tags do not reach the face"
+    assert {f for _, f in TAG_WORDS} | set(REACTIONS) | set(REACTIONS.values()) <= set(FEELINGS)
+    assert all(set(g) & {"one", "both", "lean", "nods", "shakes"} for g in GESTURES.values())
+    face = DrawnFace()
+    shut, wide = (np.asarray(face.image({**mood.at(2.8)}, VISEMES[v], silent=0)).astype(int) for v in ("M", "A"))
+    assert abs(shut - wide)[700:900, 400:600].max() > 100, "mouth shapes look the same"
+
+
+def check_fastdraw(folder):
+    """The quick renderer and Cycles agree, apart from the edges."""
+    import fastdraw
+    if not fastdraw.library():
+        print("     no C compiler here, so Cycles draws everything")
+        return
+    c = Character()
+    c.material("red", "#c04030", "#802010", "#ff9080")
+    c.ball("ball", (0, 0, .5), (.3, .3, .3), "red", "Spine2")
+    c.animate("still", {0: {}, 1: {}}, 1)
+    c.use("still")
+    c.view(size=200, scale=1)
+    c.shot(0, folder / "fast.png")
+    keep, fastdraw._lib = fastdraw._lib, False
+    c.shot(0, folder / "cycles.png")
+    fastdraw._lib = keep
+    a, b = (np.asarray(Image.open(folder / f"{n}.png")).astype(int) for n in ("fast", "cycles"))
+    off = (abs(a - b).max(2) > 40).mean()
+    assert a[..., 3].max() == 255 and off < .02, f"{off:.1%} of the pixels differ"
+
+
+def check_talk(folder):
+    """A two-hander renders, with a moving mouth and sound."""
+    speech(folder, "b", [("[laughs]", 0, .5), ("Ba", .6, 1.1), ("má", 1.2, 1.6)])
+    speech(folder, "c", [("[surprised]", 0, .05), ("À", .1, .5)])
+    scene = {"size": [640, 360], "lead_in": .1, "lead_out": .1,
+             "cast": {"pip": {"character": "example_reporter.py", "x": -.45}, "biscuit": {"character": "example_baker.py", "x": .45}},
+             "graphics": {"channel": "TEST", "names": {"pip": ["Pip", "Reporter"]}},
+             "lines": [{"who": "pip", "file": "b.json", "look": "camera", "shots": [{"shot": "close:pip"}], "gestures": [{"at": "má", "do": "palm"}]},
+                       {"who": "biscuit", "file": "c.json", "shots": [{"shot": "two"}], "gestures": [{"at": 0, "do": "show_loaf"}]}]}
+    (folder / "scene.json").write_text(json.dumps(scene))
+    run = [sys.executable, str(ROOT / "scripts" / "talk.py"), str(folder / "scene.json"), "--out", str(folder / "film")]
+    subprocess.run([*run, "--draft"], check=True, capture_output=True)
+    got = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(folder / "film" / "draft.mp4")],
+                         check=True, capture_output=True, text=True).stdout.split()
+    assert sorted(got) == ["audio", "video"], got
+    subprocess.run([*run, "--style", "pixel", "--still", "1.0"], check=True, capture_output=True)
+    still = next((folder / "film").glob("still_*.png"))
+    a = np.asarray(Image.open(still).convert("RGB"))
+    assert (a[4:8, :] == a[4, :]).all() and len(np.unique(a[:200].reshape(-1, 3), axis=0)) < 140, "the pixel film is not on its grid"
+    still.unlink()
+    subprocess.run([*run, "--still", "0.4", "1.0"], check=True, capture_output=True)
+    a, b = (np.asarray(Image.open(p).convert("RGB")).astype(int) for p in sorted((folder / "film").glob("still_*.png")))
+    assert abs(a - b).max() > 100, "the picture does not change between a laugh and a word"
+
+
+def check_no_faces():
+    """A character without drawn faces keeps its own and does not stop the render."""
+    c = Character()
+    c.set_face("laugh")
+    assert c.face_image("no such face") is None
+
+
 def check_render(folder):
     """The command line writes sheets whose size matches the JSON, in both styles and from several sides."""
     run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder), "--scale", "1.5"]
+    subprocess.run([*run, "--actions", "idle,jump", "--style", "pixel", "--frame", "128"], check=True, capture_output=True)
+    for m in json.loads((folder / "pixel_sprites.json").read_text()).values():
+        assert m["frame_width"] == m["frame_height"] == 128, m
+    subprocess.run([*run, "--actions", "idle,jump", "--style", "pixel"], check=True, capture_output=True)
+    feet = []
+    for name, m in json.loads((folder / "pixel_sprites.json").read_text()).items():
+        x0, y0, x1, y1 = Image.open(folder / m["file"]).crop((0, 0, m["frame_width"], m["frame_height"])).getbbox()
+        assert x0 > 0 and y0 > 0 and x1 < m["frame_width"] and y1 < m["frame_height"], f"{name}: cut off"
+        assert y1 - y0 >= 145 and (name != "idle" or y1 - y0 > .9 * m["frame_height"]), f"{name}: character is small in its frame"
+        feet.append(y1 - m["pivot"][1])
+    assert abs(feet[0] - feet[1]) <= 2, f"actions do not stand on the same line: {feet}"
     subprocess.run([*run, "--actions", "run", "--style", "pixel", "--directions", "4"], check=True, capture_output=True)
     subprocess.run([*run, "--actions", "jump"], check=True, capture_output=True)
     for style, count in (("pixel", 4), ("toon", 1)):
@@ -119,7 +220,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_no_faces, ()), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

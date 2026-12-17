@@ -25,10 +25,11 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 ## What it does
 
 - **Plans the work** in steps with a picture to approve at each one, so mistakes are caught early
-- **Builds or generates the model**: simple characters in Blender through Python, detailed ones through the Tripo MCP server (optional)
+- **Generates the model and rig** with Tripo, from one front picture. Simple rounded mascots can be built in Blender through Python instead
 - **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 11 expressions
 - **Renders 4 or 8 directions** for top-down games
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
+- **Makes them talk**: lip sync, faces that follow the emotion in the voice, gestures, camera shots and subtitles
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
 - **Exports** transparent sprite sheets, JSON frame data, MP4 previews and a `.blend` file
 
@@ -37,6 +38,24 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 Built and tested with **Claude Opus 5.5**, and designed for Anthropic's Claude models, in Claude Code or the Claude app. The workflow relies on the model looking at its own renders and fixing what it sees, so pick a model that can read images and run code.
 
 The skill follows the open Agent Skills format, so other agents can load it too, but they have not been tested.
+
+## What you need
+
+Quality depends on these, so the skill checks them first and stops to tell you if one is missing.
+
+| | For |
+|---|---|
+| [Tripo Studio MCP](https://www.tripo3d.ai/product-doc/studio/mcp/mcp-guide), with a plan that can export models | the 3D model and rig |
+| [ElevenLabs MCP](https://elevenlabs.io/mcp) | anything with speech |
+| Python 3.13 with `bpy` (Blender), ffmpeg, Node.js 18+ | posing, rendering, video |
+
+```bash
+claude mcp add --transport http --scope user tripo https://msapi.tripo3d.ai/mcp
+claude mcp login tripo
+claude mcp add --transport http --scope user elevenlabs https://api.elevenlabs.io/v1/mcp   # then /mcp to sign in
+```
+
+Both services spend your own credits. `python scripts/doctor.py --talk` shows what is ready on your computer.
 
 ## Install
 
@@ -53,11 +72,15 @@ npx skills add miketropi/character-animation-skill
 /plugin install character-animation@character-animation-skill
 ```
 
-**By hand**: copy `skills/character-animation-pipeline` into your agent's skills folder, such as `~/.claude/skills/`.
+The plugin brings the two MCP addresses with it, so you only sign in.
+
+**By hand**: copy the folders in `skills/` into your agent's skills folder, such as `~/.claude/skills/`.
 
 Then ask for something like:
 
-> Here's my mascot. Make it idle, wave and look surprised, as 128 px pixel sprites for Godot.
+> Here's my mascot. Make it idle, wave and look surprised, as detailed pixel sprites for Godot.
+
+> Turn this script into a 40 second news report in Vietnamese: a reporter interviews a baker, with native voices and natural expressions.
 
 ## Use the scripts without an agent
 
@@ -78,10 +101,12 @@ python scripts/glb_tool.py inspect model.glb                              # what
 
 ## Layout
 
+Two skills that work alone or together. `voice-performance` casts, directs and records lines with ElevenLabs, in native voices with emotion tags. `character-animation-pipeline` does everything visual:
+
 ```
 skills/character-animation-pipeline/
 ├── SKILL.md                     workflow the agent follows
-├── references/                  animation, wardrobe, styles, Tripo
+├── references/                  setup, quality, Tripo, animation, talking, wardrobe, styles
 ├── tests/                       quick self-check, no framework needed
 └── scripts/
     ├── charkit.py               skeleton, meshes, toon materials, IK, hair physics
@@ -95,6 +120,12 @@ skills/character-animation-pipeline/
     ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
     ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting
     ├── faces.py                 2D expressions
+    ├── doctor.py                check that everything needed is there
+    ├── talk.py                  film a conversation from recorded lines
+    ├── lipsync.py               sounds to mouth shapes, Vietnamese built in
+    ├── perform.py               feelings, gestures and blinking
+    ├── fastdraw.py              quick flat renderer in C, falls back to Cycles
+    ├── example_reporter.py      Pip with a microphone
     ├── pixelate.py              frames to pixel art
     ├── render.py                command line entry point
     └── glb_tool.py              inspect and merge GLB files
@@ -106,6 +137,7 @@ skills/character-animation-pipeline/
 - Two-legged characters only
 - The clothes a generated model comes with are fused to it; only extras such as bags can be swapped
 - No cloth simulation, so skirts and long coats are not a good fit
+- Talking characters stand still: no finger movement, and they do not walk while speaking
 - Toon materials are for rendering; a real-time 3D engine needs its own shader
 
 ## Support
