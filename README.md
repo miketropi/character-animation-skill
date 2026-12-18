@@ -26,9 +26,11 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 
 - **Plans the work** in steps with a picture to approve at each one, so mistakes are caught early
 - **Generates the model and rig** with Tripo, from one front picture. Simple rounded mascots can be built in Blender through Python instead
-- **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 12 expressions
+- **Redraws the face** of a generated model, so it can change expression like a 2D drawing: measure a few points, get 14 expressions
 - **Renders 4 or 8 directions** for top-down games
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
+- **Starts from a character sheet**: turnaround, expressions, poses and moods, approved before anything is paid for; `pack.py` checks the finished character against it
+- **Expressions that match the sheet**: 14 drawn faces including laugh and sad, a resting face with life in it, close-ups beside the sheet, and faces painted by an image model fitted cleanly
 - **Moves in character**: feminine, masculine or neutral body language for every action, or your own mix
 - **Makes them talk**: lip sync, faces that follow the emotion in the voice, gestures, camera shots and subtitles
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
@@ -112,7 +114,7 @@ Two skills that work alone or together. `voice-performance` casts, directs and r
 ```
 skills/character-animation-pipeline/
 ├── SKILL.md                     workflow the agent follows
-├── references/                  setup, quality, Tripo, animation, talking, wardrobe, styles
+├── references/                  setup, sheet, quality, Tripo, animation, talking, wardrobe, styles
 ├── tests/                       quick self-check, no framework needed
 └── scripts/
     ├── charkit.py               skeleton, meshes, toon materials, IK, hair physics
@@ -122,9 +124,10 @@ skills/character-animation-pipeline/
     ├── example_imported.py      template for a generated, rigged GLB
     ├── imported.py              load that GLB with the same actions, styles and slots
     ├── faceplate.py             erase a painted face
-    ├── facekit.py               draw 12 expressions in its place, or fit faces painted by an image model
+    ├── facekit.py               draw 14 expressions in its place, or fit faces painted by an image model
     ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
     ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting
+    ├── pack.py                  checks the character against its sheet and lists what it can swap in
     ├── moves.py                 the same actions with feminine or masculine body language
     ├── faces.py                 2D expressions
     ├── doctor.py                check that everything needed is there

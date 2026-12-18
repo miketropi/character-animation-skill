@@ -315,6 +315,27 @@ def check_3d(folder):
     assert count[1] > 5 * count[0], f"colours in toon and 3d: {count}"
 
 
+def check_pack(folder):
+    """The pack finds what the sheet has and the character lacks, and shows each expression under its sheet cell."""
+    folder = folder / "pack"
+    (folder / "cells").mkdir(parents=True)
+    for n in ("idle", "happy", "laugh"):
+        Image.new("RGB", (300, 300), "#ffd0a0").save(folder / "cells" / f"{n}.png")
+    mine = folder / "mine.py"
+    mine.write_text("from example_character import *\nMOODS = {'sleepy': {'action': 'idle', 'face': 'blink'}}\n")
+    sheet = folder / "sheet.json"
+    sheet.write_text(json.dumps({"expressions": {"idle": "cells/idle.png", "happy": "cells/happy.png", "laugh": "cells/laugh.png", "cry": "cells/cry.png"},
+                                 "poses": ["wave", "dance"], "moods": {"sleepy": {}, "bored": {}}}))
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "pack.py"), str(mine), "--sheet", str(sheet), "--out", str(folder / "out")],
+                       capture_output=True, text=True)
+    missing = [line for line in r.stdout.splitlines() if line.startswith("MISSING")]
+    assert r.returncode == 1 and all(w in r.stdout for w in ("expression cry", "cry.png", "pose dance", "mood bored")), r.stdout[-800:]
+    assert not any("laugh" in m for m in missing), "laugh is drawn now"
+    pack = json.loads((folder / "out" / "pack.json").read_text())
+    assert "sleepy" in pack["moods"] and {"laugh", "sad"} <= set(pack["expressions"]) and "items" not in pack
+    assert Image.open(folder / "out" / "preview.png").height > 3 * 240
+
+
 def check_close_ups(folder):
     """--face gives a large, straight view of each expression; IDLE_FACE swaps the face at rest."""
     folder = folder / "close"
@@ -364,7 +385,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_pack, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

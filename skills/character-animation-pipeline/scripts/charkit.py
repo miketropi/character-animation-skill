@@ -189,7 +189,8 @@ class Character:
         self.material("face", "#ffffff", image=next(iter(paths.values())))
 
     FACE_FALLBACK = {"curious_up": "curious", "eyeroll": "skeptical", "curious": "surprised", "skeptical": "angry",
-                     "wink": "happy", "happy": "idle", "oof": "blink", "pout": "angry"}
+                     "wink": "happy", "happy": "idle", "oof": "blink", "pout": "angry",
+                     "laugh": "happy", "sad": "blink"}
 
     def face_image(self, name):
         """The drawing for an expression, or the closest one this character has."""

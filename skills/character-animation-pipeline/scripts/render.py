@@ -177,7 +177,7 @@ def main():
     ap.add_argument("--sheet", action="store_true", help="contact sheet of the chosen --actions instead of the final render")
     ap.add_argument("--webp", action="store_true", help="also write a transparent animated WebP per action, for web pages")
     ap.add_argument("--still", type=int, metavar="FRAME", help="one full-size picture per chosen action at this frame")
-    ap.add_argument("--compare", metavar="PICTURE", help="with --still: put the reference picture next to the frame")
+    ap.add_argument("--compare", metavar="PICTURE", help="with --still: put the reference picture next to the frame; with --face: a folder of the sheet's expression cells, idle.png, happy.png ...")
     ap.add_argument("--face", nargs="?", const="all", metavar="NAMES", help="close-ups of the face, straight from the front: all expressions or a comma list")
     ap.add_argument("--face-scale", type=float, default=1.8, help="with --face: camera width in face widths")
     ap.add_argument("--snapshot", metavar="PNG", help="generated models: picture of the face at FACE_CENTER and FACE_WIDTH, plus a grid")
@@ -219,6 +219,10 @@ def main():
         c.rest_face(mod.IDLE_FACE, pixel)
     wear = parse_wear(a.wear)
     ACTIONS = {**actions_for(a.moves or getattr(mod, "MOVES", "neutral")), **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
+    for mood, m in getattr(mod, "MOODS", {}).items():       # a mood: an action carried with another face
+        if m["action"] not in ACTIONS:
+            raise SystemExit(f"mood {mood!r} uses unknown action {m['action']!r}")
+        ACTIONS[mood] = {**ACTIONS[m["action"]], "face": {0: m["face"]} if isinstance(m["face"], str) else m["face"]}
     props = {slot: None for x in ACTIONS.values() for slot in x.get("wear", {}) if slot in c.slots}
 
     ready = set()
@@ -268,17 +272,27 @@ def main():
         tiles = []
         for name in names:
             c.shot(0, out / f"face_{name}.png", name)
-            tiles.append((name, on_color(Image.open(out / f"face_{name}.png"), a.background)))
+            im = on_color(Image.open(out / f"face_{name}.png"), a.background)
+            ref = Path(a.compare or "") / f"{name}.png"
+            if a.compare and Path(a.compare).is_dir() and ref.exists():       # the sheet's cell beside the model
+                r = Image.open(ref).convert("RGBA")
+                r = r.resize((max(1, r.width * size // r.height), size), Image.LANCZOS)
+                both = Image.new("RGB", (r.width + size, size), a.background)
+                both.paste(r, (0, 0), r)
+                both.paste(im, (r.width, 0))
+                im = both
+            tiles.append((name, im))
         view = {"center": [y, z], "scale": scale, "size": size, "azimuth": 0, "elevation": 0}
         if hasattr(mod, "FACE_WIDTH"):                       # for facekit.py adopt: the snapshot's framing
             view.update(snapshot_width=mod.FACE_WIDTH, snapshot_center=list(mod.FACE_CENTER))
         (out / "face_view.json").write_text(json.dumps(view))
-        cols, t = min(4, len(tiles)), 400
-        sheet_ = Image.new("RGB", (cols * t, -(-len(tiles) // cols) * t), a.background)
+        cols, t = min(4 if not a.compare else 2, len(tiles)), 400
+        wide = t * max(im.width // im.height for _, im in tiles)
+        sheet_ = Image.new("RGB", (cols * wide, -(-len(tiles) // cols) * t), a.background)
         for i, (name, im) in enumerate(tiles):
-            im = im.resize((t, t), Image.LANCZOS)
+            im = im.resize((t * im.width // im.height, t), Image.LANCZOS)
             ImageDraw.Draw(im).text((8, 6), name, fill="#1f2a36", font_size=26)
-            sheet_.paste(im, (i % cols * t, i // cols * t))
+            sheet_.paste(im, (i % cols * wide, i // cols * t))
         sheet_.save(out / "faces.png")
         print("wrote", out / "faces.png", f"and {len(tiles)} close-ups")
     elif a.still is not None:

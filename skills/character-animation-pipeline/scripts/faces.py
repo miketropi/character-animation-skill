@@ -9,7 +9,7 @@ from pathlib import Path
 from svgpng import svg2png
 
 
-EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink", "pout")
+EXPRESSIONS = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "skeptical", "wink", "pout", "laugh", "sad")
 
 
 def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3a36", pixel=False, eye_gap=165, extra=""):
@@ -52,6 +52,16 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         elif expression == "surprised":
             out.append(f'<circle cx="{x}" cy="615" r="84" fill="#fff" stroke="{ink}" stroke-width="{0 if pixel else 10}"/>'
                        f'<circle cx="{x}" cy="615" r="30" fill="{ink}"/><path d="M{x - 38} 462Q{x} 436 {x + 38} 462" {line}/>')
+        elif expression == "laugh":                           # eyes squeezed shut and pushed up by the cheeks, brows high
+            out.append(f'<path d="M{x - 62} 655Q{x} 555 {x + 62} 655" {line.replace(str(w), str(w + 5), 1)}/>'
+                       f'<path d="M{x - 36} 468Q{x} 442 {x + 36} 468" {line}/>')
+        elif expression == "sad":                             # eyes looking down, inner ends of the brows lifted
+            out.append(f'<ellipse cx="{x}" cy="632" rx="44" ry="64" fill="{ink}"/><circle cx="{x + 13}" cy="606" r="{19 if pixel else 14}" fill="#fff"/>'
+                       f'<path d="M{x - 80} 548L{x + 80} 548L{x + 80} {592 if s > 0 else 572}L{x - 80} {572 if s > 0 else 592}Z" fill="{skin}"/>'
+                       f'<path d="M{x - 52} {574 if s > 0 else 590}Q{x} 570 {x + 52} {590 if s > 0 else 574}" {line}/>'
+                       f'<path d="M{x + s * 48} 505L{x - s * 46} 468" {line}/>')
+            if s > 0 and not pixel:
+                out.append(f'<path d="M{x + 40} 690Q{x + 58} 724 {x + 46} 742Q{x + 30} 752 {x + 26} 734Q{x + 26} 716 {x + 40} 690Z" fill="#9fd3ef" stroke="#4f8fb8" stroke-width="5"/>')
         elif expression == "oof":
             out.append(f'<path d="M{x + s * 55} 565L{x - s * 48} 618L{x + s * 55} 671" {line}/>')
     out.append({
@@ -65,6 +75,9 @@ def draw(expression, skin="#f6cfae", blush="#ee9a78", ink="#2a2030", mouth="#8c3
         "skeptical": f'<path d="M448 792Q505 792 552 762" {lips}/>',
         "wink": f'<path d="M425 748H575Q565 846 500 846Q435 846 425 748Z" fill="{mouth}"/><path d="M425 748H575L570 776H430Z" fill="#fff"/>',
         "oof": f'<path d="M445 785Q472 760 500 785T555 785" {lips}/>',
+        "laugh": f'<path d="M410 742H590Q584 880 500 880Q416 880 410 742Z" fill="{mouth}"/><path d="M415 742H585L580 772H420Z" fill="#fff"/>'
+                 f'<path d="M448 846Q500 812 552 846Q534 876 500 876Q466 876 448 846Z" fill="#e3786c"/>',
+        "sad": f'<path d="M455 808Q500 772 545 808" {lips}/>',
     }[expression])
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">{"".join(out)}{extra}</svg>'
 

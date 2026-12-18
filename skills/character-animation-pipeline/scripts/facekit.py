@@ -32,7 +32,7 @@ import faceplate
 from svgpng import svg2png
 
 UNIT = 195                                                   # the shapes below are drawn for an eye this wide
-NAMES = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "curious_up", "skeptical", "eyeroll", "wink", "pout")
+NAMES = ("idle", "blink", "happy", "surprised", "angry", "oof", "curious", "curious_up", "skeptical", "eyeroll", "wink", "pout", "laugh", "sad")
 
 
 def _path(points):
@@ -166,6 +166,13 @@ class Face:
             "wavy": f'<path d="M-40 10Q6 -6 46 8" {line}/>',
             "frown": f'<path d="M-40 18Q2 -18 46 16" {line}/>',
             "pout": f'<path d="M-26 14Q2 -20 30 14" {line}/><path d="M-13 34Q2 41 17 34" {line} opacity="{0 if px else .45}"/>',
+            "sad": f'<path d="M-38 16Q2 -10 42 14" {line}/>',
+            "laugh": ('<path d="M-96 -50H100C100 44 56 84 0 84C-56 84 -96 44 -96 -50Z" fill="#8a2a22"/><path d="M-96 -50H100V-20H-96Z" fill="#f6efe2"/>'
+                      '<path d="M-48 46H52V76H-48Z" fill="#d8705f"/>' if px else
+                      '<path d="M-94 -46C-50 -28 50 -28 96 -50C100 34 58 84 0 84C-58 84 -96 34 -94 -46Z" fill="#4d1714"/>'
+                      '<path d="M-80 -36C-40 -22 44 -22 86 -40C86 -26 82 -16 76 -10C34 4 -36 4 -70 -8Z" fill="#f6efe2"/>'
+                      '<path d="M-50 50C-26 22 30 20 54 46C38 70 20 82 0 82C-20 82 -38 70 -50 50Z" fill="#d8705f"/>'
+                      f'<path d="M-94 -46C-50 -28 50 -28 96 -50C100 34 58 84 0 84C-58 84 -96 34 -94 -46Z" fill="none" stroke="{self.ink}" stroke-width="7"/>'),
             "grit": f'<path d="M-50 10Q-24 -16 0 8T52 6" {line}/>',
             "o": f'<ellipse rx="{30 if px else 22}" ry="{36 if px else 28}" cy="8" fill="#6b2a24"/>',
             "small_o": f'<ellipse rx="{26 if px else 20}" ry="{26 if px else 18}" cy="4" fill="#6b2a24"/>',
@@ -187,6 +194,9 @@ class Face:
             + self.mouth("rest") + self.cheeks(),
             "blink": lambda: both(open_=0) + b("left", -4) + b("right", -4) + self.mouth("line"),
             "happy": lambda: both(smile=True) + b("left", 6, 0, .8) + b("right", 6, 0, .8) + self.mouth("smile") + self.cheeks(1.4),
+            "laugh": lambda: both(smile=True, tilt=-.3) + b("left", 14, -4, 1) + b("right", 14, -4, 1) + self.mouth("laugh") + self.cheeks(1.8),
+            "sad": lambda: both(open_=.78, low=.06, look=(r[0] * .3, .55), tilt=-1.2) + b("left", 10, -24, -.3) + b("right", 10, -24, -.3)
+            + self.mouth("sad") + self.tear(),
             "surprised": lambda: both(open_=1.2, look=(0, 0), size=1.15) + b("left", 16, 0, .8) + b("right", 16, 0, .8) + self.mouth("o"),
             "angry": lambda: both(open_=.64, low=.12, look=(r[0] * .4, 0), tilt=1.4) + b("left", -20, 20, -1) + b("right", -20, 20, -1) + self.mouth("frown"),
             "pout": lambda: both(open_=.78, low=.04, look=(.55, .15)) + b("left", -8, 10, -.7) + b("right", -8, 10, -.7) + self.mouth("pout"),
@@ -198,6 +208,15 @@ class Face:
             "eyeroll": lambda: both(open_=.7, low=.05, look=(.3, -.9)) + b(near, -2, 2, .4) + b(far, 18, -5, 1) + self.mouth("wavy"),
             "wink": lambda: e(near, smile=True) + e(far, 1.02, low=.1, look=(0, 0), size=1.04) + b(near, -6, 0, .6) + b(far, 18, -4, 1) + self.mouth("grin"),
         }[name]()
+
+    def tear(self):
+        """One tear under the eye on the raised-brow side; none in pixel art, where it reads as a stray pixel."""
+        if self.pixel or not self.s.get("tears", True):
+            return ""
+        o, i, t, b = self.eyes[self.s.get("raised_brow", "right")]
+        x, y, u = o[0] * .35 + i[0] * .65, b + 10 * self.u, self.u
+        return (f'<path d="M{x} {y}Q{x + 16 * u} {y + 36 * u} {x + 5 * u} {y + 52 * u}Q{x - 11 * u} {y + 62 * u} {x - 15 * u} {y + 44 * u}'
+                f'Q{x - 15 * u} {y + 26 * u} {x} {y}Z" fill="#a8d8f0" stroke="#4f8fb8" stroke-width="{4 * u}"/>')
 
     def cheeks(self, more=1.0):
         """Soft blush under the eyes, when the face file asks for it."""

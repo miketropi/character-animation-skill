@@ -1,10 +1,10 @@
 ---
 name: character-animation-pipeline
-description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon, pixel art or a lit 3D look. Covers the reference picture, an AI 3D model and rig (Tripo via MCP), drawn faces, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
+description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon, pixel art or a lit 3D look. Covers the character sheet (turnaround, expressions, poses, moods), an AI 3D model and rig (Tripo via MCP), drawn faces matched to the sheet, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
 license: MIT, except the Star Girl character (see NOTICE.md)
 compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES Python 3.13 or 3.11 exactly, the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 # Character animation pipeline
@@ -72,24 +72,28 @@ someone else's character, say once that they need the artist's permission to pub
 Say what will be bought (picture, views, model, rig, export, voices) and get a yes before spending. A simple brief does not shorten the
 route: a simple character still needs a good model and a drawn face.
 
-### 2. Reference picture (gate 1)
-One character, front view, A-pose, plain white background, whole feet, no bag or prop. **A sheet that already has separate
-front, side and back views** on a plain background needs no redrawing: cut it into one picture per view and go straight to the model (`references/tripo.md`, step 3).
-From other art: redraw the pose with an image tool, keeping the design. From an idea: generate it. Then get the other sides with `tripo_generate_multiview_images` and look at
-all of them. The user approves this picture and the views, because the model is paid for next. Arms must be clear of the body and hands out of pockets: an arm fused to the torso cannot be rigged.
+### 2. Character sheet (gate 1)
+**Always make the sheet before building anything**, even for a simple character, and read `references/sheet.md` for it. The sheet has a
+turnaround (front, left, back, right, 3/4; A-pose, arms clear of the body, hands out of pockets, whole feet, no props), the expressions,
+the poses, and the moods and states. From the user's art, edit that art into each page; from an idea,
+generate it. Write `sheet/sheet.json`. The user approves the sheet before any credit is spent, because the model and the faces
+are made from it. A sheet the user brings is checked against the same list and completed, not redrawn.
 
 ### 3. Model, rig and face (gate 2)
-Read `references/tripo.md` and follow it: views, model, rig, export, `prepare_glb.mjs`, `example_imported.py`, then the drawn face
-with `facekit.py`, the repaired prints, and the bag and props added as separate pieces. Do not skip the face. A generated
+Read `references/tripo.md` and follow it: the turnaround views, model, rig, export, `prepare_glb.mjs`, `example_imported.py`, then the drawn face
+with `facekit.py` matched to the sheet's expressions, the repaired prints, and any bag or prop the brief needs. Do not skip the face. A generated
 face is a blurry texture that cannot move, and the drawn one is most of what makes the result look like a cartoon.
 
 ```bash
 python scripts/render.py --character my_character.py --out out --actions idle --still 0 --compare front.png
-python scripts/render.py --character my_character.py --out out --face        # judge every expression here, not in full-body frames
+python scripts/render.py --character my_character.py --out out --face --compare sheet/expressions   # each face beside its sheet cell
 ```
 Full-body frames show body language; at that size eyes and mouth are a few pixels. Judge expressions in the close-ups, and the idle face above all,
 since it is on screen most of the time. Faces painted by an image model go through `facekit.py adopt`, never straight into `load_face_decals`
 (`references/tripo.md`, step 4).
+
+Then pack it: `python scripts/pack.py my_character.py --sheet sheet/sheet.json --out pack` must report nothing missing. Everything after this,
+sprites, films, later scenes, takes expressions and moods from the pack by name instead of making them again.
 
 ### 4. Contact sheet (gate 3)
 ```bash
