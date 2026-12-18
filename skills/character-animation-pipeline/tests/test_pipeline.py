@@ -106,6 +106,31 @@ def check_faces(folder):
     assert "#000000" not in facekit.Face(dict(spec, style="open", iris=False)).draw("idle")
 
 
+def check_hair_over(folder):
+    """A lock of bangs over the brow stays in front of the drawn features; the old brow on bare skin is still replaced."""
+    im = Image.new("RGB", (600, 600), "#222222")
+    d = ImageDraw.Draw(im)
+    d.ellipse([90, 60, 510, 560], fill="#d9a27c")
+    for x in (200, 400):
+        d.ellipse([x - 55, 240, x + 55, 320], fill="#ffffff", outline="#111111", width=6)
+        d.line([x - 50, 200, x + 50, 200], fill="#111111", width=12)
+    d.polygon([(120, 40), (260, 40), (190, 232), (150, 232)], fill="#1a1a1a")   # bangs from the hairline over the left brow
+    im.save(folder / "face.png")
+    spec = dict(eye_left=dict(outer=[145, 280], inner=[255, 280], top=240, bottom=320),
+                eye_right=dict(outer=[455, 280], inner=[345, 280], top=240, bottom=320),
+                brow_left=[[150, 200], [200, 198], [250, 200]], brow_right=[[450, 200], [400, 198], [350, 200]],
+                mouth=[300, 440])
+    for over in (True, False):
+        out = folder / f"over_{over}"
+        facekit.make(folder / "face.png", dict(spec, hair_over=over), out)
+        lock = np.asarray(Image.open(out / "surprised.png")).astype(int)[215, 172]
+        if over:
+            assert lock[3] > 250 and lock[:3].sum() < 120, f"bangs were painted over: {lock}"
+            assert (out / "work" / "hair_in_front.png").exists()
+        right_brow = np.asarray(Image.open(out / "work" / "plate.png")).astype(int)[200, 400]
+        assert abs(right_brow[:3] - (217, 162, 124)).max() < 12, f"old brow on bare skin not erased: {right_brow}"
+
+
 def check_adopt(folder):
     """Painted faces from an image model cover the baked face, and touch neither hair nor the neck, whatever they hold there."""
     import cv2
@@ -436,7 +461,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_pack, (Path(t),)), (check_shape_keys, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_hair_over, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_pack, (Path(t),)), (check_shape_keys, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

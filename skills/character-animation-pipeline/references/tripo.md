@@ -70,6 +70,9 @@ the Tripo bone names, bakes the transforms, scales to height 1 and stretches the
    picture, `outer` is the corner nearer the edge of the picture, and `top` and `bottom` are the lash lines.
 4. **Draw.** `python scripts/facekit.py draw face.png face.json expressions` writes every expression, plus a bolder
    set for pixel art, and `expressions/work/preview.png`. Look at the preview:
+   - bangs that hang over an eye or brow stay in front of the new features (`"hair_over"`, on by default): hair joined to
+     the hair outside the redrawn areas is pasted back on top, so the brow hides under the fringe as in the sheet. Set it to
+     `false` for a face with no fringe if dark paint on the skin is wrongly kept
    - the first tile, `clean`, must show bare skin. For leftovers of a lash or brow, correct the points or add a polygon
      to `holes`. Everything inside a hole becomes skin, so keep holes off the hair. For paint over the hair, give an
      `outline` of the skin. A lash tip that lies on the hair itself is usually invisible at final size; leave it

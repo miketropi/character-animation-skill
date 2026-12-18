@@ -17,7 +17,8 @@ face.json, in pixels of face.png ("left" and "right" are as seen in the picture)
 Optional keys: "style" ("open": whites and pupils, "dot": solid oval eyes), "lashes" (true), "ink", "white",
 "iris" (a colour; default a deep brown, false for black eyes), "shine" (false: one plain highlight), "rest" (0 to 1, warmth of the
 idle face: a soft smile and lower lids lifted a little; default .5), "blush" (a colour for the cheeks, off by default), "mouth_color", "look" ([x, y], where the eyes rest, -1 to 1),
-"keep_idle" (true: idle keeps the model's own painted face), "holes" (extra polygons to erase), "dark" (see faceplate).
+"keep_idle" (true: idle keeps the model's own painted face), "holes" (extra polygons to erase), "dark" (see faceplate),
+"hair_over" (default true: hair that hangs over an eye or brow in the snapshot stays in front of the drawn features).
 """
 import argparse
 import io
@@ -416,6 +417,30 @@ def grid(path):
     return out
 
 
+def hair_in_front(raw, holes, face, dark=440):
+    """Hair from the snapshot that crosses into the areas being redrawn, as a mask: dark, joined to dark hair outside them, and thick.
+
+    Old brows and lashes are dark too, but thin, and the eye openings themselves are left out, so they are still replaced.
+    """
+    import cv2
+    a = np.asarray(raw).astype(int)
+    black = (a.sum(2) < dark).astype(np.uint8)
+    inside = faceplate._mask(raw.size, holes).astype(np.uint8)
+    eye_w = np.mean([np.linalg.norm(np.subtract(i, o)) for o, i, *_ in face.eyes.values()])
+    r = max(2, int(eye_w * .085))                            # brows and lashes are thinner than this, a lock of hair is not
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    thick = cv2.morphologyEx(black, cv2.MORPH_OPEN, disk)
+    reach = cv2.dilate(inside, disk, iterations=2)
+    count, label = cv2.connectedComponents(thick * reach)
+    outside = (reach > 0) & (inside == 0) & (thick > 0)
+    keep = np.isin(label, np.unique(label[outside])) & (label > 0) & (inside > 0)
+    keep = cv2.dilate(keep.astype(np.uint8), disk) & black & inside   # thick parts back to their own edges
+    for o, i, t, b in face.eyes.values():                    # the old eyes, lashes included, are always redrawn
+        cx, cy = (o[0] + i[0]) / 2, (t + b) / 2
+        cv2.ellipse(keep, (int(cx), int(cy)), (int(abs(i[0] - o[0]) * .66), int((b - t) * .78)), 0, 0, 360, 0, -1)
+    return keep > 0
+
+
 def make(snapshot, spec, out, names=NAMES):
     """Write name.png and px_name.png for every expression. Returns the preview sheet to look at."""
     spec = json.loads(Path(spec).read_text()) if not isinstance(spec, dict) else spec
@@ -430,6 +455,12 @@ def make(snapshot, spec, out, names=NAMES):
     work = out / "work"                                      # not read as expressions
     work.mkdir(exist_ok=True)
     plate = Image.open(faceplate.clean(snapshot, work / "plate.png", holes, area, spec.get("dark", 440)))
+    front = None
+    if spec.get("hair_over", True):
+        mask = hair_in_front(raw, holes, face, spec.get("dark", 440))
+        if mask.any():
+            front = np.dstack([np.asarray(raw), mask * 255]).astype(np.uint8)
+            Image.fromarray(front, "RGBA").save(work / "hair_in_front.png")
     n, tile = raw.size[0], 360
     total = len(names) + 1
     show = Image.new("RGB", (6 * tile, 2 * math.ceil(total / 6) * tile), "#888")
@@ -440,6 +471,8 @@ def make(snapshot, spec, out, names=NAMES):
             svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{n}" height="{n}">{art}</svg>'
             top = Image.open(io.BytesIO(svg2png(bytestring=svg.encode()))).convert("RGBA")
             full = np.array(Image.alpha_composite(plate, top))
+            if front is not None:                            # bangs stay over eyes and brows, as in the picture
+                full = np.array(Image.alpha_composite(Image.fromarray(full), Image.fromarray(front, "RGBA")))
             if name == "idle" and spec.get("keep_idle") and not pixel:
                 full[..., 3] = 0
             hidden = full[..., 3] == 0                       # keep skin colour under clear pixels, or edges turn dark
