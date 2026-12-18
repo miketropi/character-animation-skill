@@ -173,6 +173,8 @@ def load(scene, who, work):
             import faces
             pictures = faces.make_all(faces_dir, pixel, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     rig = mod.build(pictures, pixel)
+    if getattr(mod, "IDLE_FACE", None) and rig.faces:
+        rig.rest_face(mod.IDLE_FACE, pixel)
     return mod, rig, talker
 
 

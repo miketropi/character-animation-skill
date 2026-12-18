@@ -4,11 +4,13 @@ c = ImportedCharacter("model.glb")            # run prepare_glb.mjs first if the
 c.load_face_decals({"idle": "idle.png", ...}, center=(y, z), width=.2)
 c.part("bag", "backpack"); c.attach_glb("bag.glb", "Spine2", size=.3, at=(-.1, 0, .6))
 """
+import json
 import math
 from pathlib import Path
 
 import bpy
 import numpy as np
+from PIL import Image
 
 from charkit import Character, Matrix, Vector, quiet
 
@@ -237,6 +239,31 @@ class ImportedCharacter(Character):
             bpy.ops.render.render(write_still=True)
         for n, v in zip(shades, old):
             n.inputs[7].default_value = v
+        self.depth_map(Path(path).with_name(Path(path).stem + "_depth.png"), center, width)
+
+    def depth_map(self, path, center, width, cells=256):
+        """How far back the surface lies at each point of the snapshot, as a 16-bit picture (0: nothing there).
+
+        facekit uses it to tell the face from what lies in front of it (hair) or behind it (the neck under the chin).
+        """
+        deps, out = bpy.context.evaluated_depsgraph_get(), np.zeros((cells, cells))
+        cam = self.cam.matrix_world
+        right, up = cam.to_3x3() @ Vector((1, 0, 0)), cam.to_3x3() @ Vector((0, 1, 0))
+        ahead = -(cam.to_3x3() @ Vector((0, 0, 1)))
+        middle = Vector((0, *center))
+        for r in range(cells):
+            for k in range(cells):
+                p = middle + right * ((k + .5) / cells - .5) * width + up * (.5 - (r + .5) / cells) * width - ahead * 2
+                hit, loc, *_ = self.scene.ray_cast(deps, p, ahead, distance=4)
+                if hit:
+                    out[r, k] = (loc - p).dot(ahead)
+        seen = out > 0
+        if seen.any():
+            near, far = out[seen].min(), out[seen].max()
+            out[seen] = 1 + (out[seen] - near) / max(far - near, 1e-6) * 65000
+        Image.fromarray(out.astype(np.uint16)).save(path)
+        (Path(path).with_suffix(".json")).write_text(json.dumps({"near": float(near) if seen.any() else 0, "far": float(far) if seen.any() else 0,
+                                                                 "width": width, "cells": cells}))
 
     def scale_head(self, k, pivot=None):
         """Enlarge the head of a one-piece mesh, easing out through the neck by bone weight. Call it after the decals."""

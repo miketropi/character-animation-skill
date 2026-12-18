@@ -96,6 +96,7 @@ python scripts/render.py --out out --actions idle,angry --style toon      # spri
 python scripts/render.py --out out --actions walk,run --directions 8       # top-down game
 python scripts/render.py --out out --actions idle --style 3d              # real light, for generated models
 python scripts/render.py --out out --actions walk,idle --moves feminine    # or masculine
+python scripts/render.py --out out --face                                 # close-ups of every expression
 python scripts/render.py --out out --wardrobe                             # every outfit
 python scripts/render.py --out out --character scripts/example_star_girl.py \
     --actions sit_down,sit_loop --style pixel --wear hair=ponytail,top=bear,bottom=culottes
@@ -121,7 +122,7 @@ skills/character-animation-pipeline/
     ├── example_imported.py      template for a generated, rigged GLB
     ├── imported.py              load that GLB with the same actions, styles and slots
     ├── faceplate.py             erase a painted face
-    ├── facekit.py               draw 12 expressions in its place
+    ├── facekit.py               draw 12 expressions in its place, or fit faces painted by an image model
     ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
     ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting
     ├── moves.py                 the same actions with feminine or masculine body language

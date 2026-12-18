@@ -5,6 +5,7 @@ Conventions: the character is about 1 unit tall, stands on z=0, faces +X, and it
 """
 import contextlib
 import math
+from pathlib import Path
 import os
 import sys
 
@@ -195,6 +196,18 @@ class Character:
         while name not in self.faces and name != "idle":
             name = self.FACE_FALLBACK.get(name, "idle")
         return self.faces.get(name) or next(iter(self.faces.values()), None)
+
+    def rest_face(self, face, pixel=False):
+        """Use another face at rest: the name of one of the character's expressions, or a picture (its px_ twin in pixel art)."""
+        if face in self.faces:
+            self.faces["idle"] = self.faces[face]
+            return
+        p = Path(face)
+        if pixel and p.with_name("px_" + p.name).exists():
+            p = p.with_name("px_" + p.name)
+        if not p.exists():
+            raise SystemExit(f"IDLE_FACE {face!r} is neither an expression of this character ({', '.join(self.faces)}) nor a picture")
+        self.faces["idle"] = bpy.data.images.load(str(p.resolve()))
 
     def set_face(self, name):
         if self.faces:                                       # a model without drawn faces keeps the one it came with

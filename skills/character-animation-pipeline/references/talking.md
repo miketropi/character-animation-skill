@@ -87,6 +87,7 @@ Fictional reports should look fictional: invent the channel, and do not copy a r
 ## Making a character talk
 - **Built with charkit**: works as it is. `FACE_EXTRA` (glasses, freckles) is kept. A character with its own drawing style can
   define `talking_face()` that returns an object like `DrawnFace` in `perform.py`.
+- `IDLE_FACE` in the character file sets the face between lines, as in sprites.
 - **Generated model**: give the facekit files in the cast entry: `"face": "face.json", "plate": "expressions/work/plate.png"`.
 - `TALK_HOLD`, `OFFER` and `GESTURES` in the character file add a microphone or private moves; see `example_reporter.py` and
   `example_baker.py`.

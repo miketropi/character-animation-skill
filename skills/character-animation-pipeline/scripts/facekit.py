@@ -2,6 +2,8 @@
 
 python facekit.py grid face.png                          # face_grid.png: read the coordinates off this
 python facekit.py draw face.png face.json expressions    # every expression, normal and pixel, plus preview.png
+python facekit.py adopt face.png face.json ai/ expressions --view out/face_view.json
+                                                         # expressions painted by an image model, cleaned and fitted to the decal
 
 face.json, in pixels of face.png ("left" and "right" are as seen in the picture):
 {
@@ -13,7 +15,8 @@ face.json, in pixels of face.png ("left" and "right" are as seen in the picture)
   "outline": [[168, 380], ...]                            optional: edge of the skin, found by colour if left out
 }
 Optional keys: "style" ("open": whites and pupils, "dot": solid oval eyes), "lashes" (true), "ink", "white",
-"iris" (a colour, or leave out for black eyes), "mouth_color", "look" ([x, y], where the eyes rest, -1 to 1),
+"iris" (a colour; default a deep brown, false for black eyes), "shine" (false: one plain highlight), "rest" (0 to 1, warmth of the
+idle face: a soft smile and lower lids lifted a little; default .5), "blush" (a colour for the cheeks, off by default), "mouth_color", "look" ([x, y], where the eyes rest, -1 to 1),
 "keep_idle" (true: idle keeps the model's own painted face), "holes" (extra polygons to erase), "dark" (see faceplate).
 """
 import argparse
@@ -59,6 +62,8 @@ class Face:
         if self.dot:                                         # a dot eye is narrower than the space it lives in
             self.u *= 1.9
         self.rest = np.array(spec.get("look", (0, 0)), float)
+        self.iris = spec.get("iris", "#5a3a28")
+        self.shine, self.warm = spec.get("shine", True), float(spec.get("rest", .5))
 
     # look is -1..1 across the eye. open and low: upper lid (1 as measured, 0 shut) and lower lid (0 as measured).
     def eye(self, k, open_=1.0, low=0.0, look=None, size=1.0, smile=False, tilt=0.0):
@@ -88,12 +93,17 @@ class Face:
         cy = (top_y + bottom_y) / 2 + look[1] * (tall / 2 - ry * .6)
         g = [f'<clipPath id="{clip}"><path d="{shape}"/></clipPath><path d="{shape}" fill="{self.white}"/><g clip-path="url(#{clip})">',
              f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="{ink}"/>']
-        if self.s.get("iris"):
-            g.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx * .84}" ry="{ry * .86}" fill="{self.s["iris"]}"/>'
-                     f'<ellipse cx="{cx}" cy="{cy}" rx="{rx * .48}" ry="{ry * .5}" fill="{ink}"/>')
+        if self.iris:
+            g.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx * .84}" ry="{ry * .86}" fill="{self.iris}"/>')
+            if self.shine and not self.pixel:                # light gathers in the lower half of the iris
+                g.append(f'<ellipse cx="{cx}" cy="{cy + ry * .38}" rx="{rx * .62}" ry="{ry * .36}" fill="#fff" opacity=".22"/>')
+            g.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx * .48}" ry="{ry * .5}" fill="{ink}"/>')
+        hx, hy, hr = cx + rx * .3, cy - ry * .43, (.3 if self.pixel else .24) * rx
+        g.append(f'<ellipse cx="{hx}" cy="{hy}" rx="{hr}" ry="{hr * (1 if self.pixel else 1.1)}" fill="#fdfaf2"/>')
+        if self.shine:                                       # a second, smaller catch light keeps the eye from looking flat
+            g.append(f'<ellipse cx="{cx - rx * .34}" cy="{cy + ry * .34}" rx="{hr * .5}" ry="{hr * .5}" fill="#fdfaf2" opacity="{1 if self.pixel else .85}"/>')
         if not self.pixel:
-            g.append(f'<ellipse cx="{cx + rx * .3}" cy="{cy - ry * .43}" rx="{rx * .22}" ry="{ry * .22}" fill="#fbf7ee"/>'
-                     f'<path d="{_path(upper + (0, 9 * u))}" stroke="{ink}" stroke-width="{13 * u}" fill="none" opacity=".18"/>')
+            g.append(f'<path d="{_path(upper + (0, 9 * u))}" stroke="{ink}" stroke-width="{13 * u}" fill="none" opacity=".18"/>')
         g.append(f'</g><path d="{_path(lower)}" stroke="{ink}" stroke-width="{4.5 * u}" fill="none" stroke-linecap="round"/>')
         n = len(upper)
         th = ((26 if self.pixel else 10) + (6 if self.pixel else 9) * np.sin(np.linspace(.6, math.pi, n))) * u
@@ -149,6 +159,7 @@ class Face:
         grin = "M-84 -42C-46 -22 44 -24 88 -58C100 -4 60 52 2 54C-50 56 -82 12 -84 -42Z"
         art = {
             "line": f'<path d="M-36 3Q0 -5 38 3" {line}/>',
+            "rest": f'<path d="M-42 {2 - 10 * self.warm:.1f}Q2 {-4 + 36 * self.warm:.1f} 44 {2 - 12 * self.warm:.1f}" {line}/>',
             "smile": f'<path d="M-58 -12Q0 42 60 -14" {line}/>',
             "small_smile": f'<path d="M-30 -2Q4 18 36 -6" {line}/>',
             "smirk": f'<path d="M-48 10Q8 12 54 -18" {line}/>',
@@ -172,9 +183,10 @@ class Face:
         near = "left" if far == "right" else "right"
         px = self.pixel
         return {
-            "idle": lambda: both() + b("left") + b("right") + self.mouth("line"),
+            "idle": lambda: both(low=.08 * self.warm) + b("left", 2 * self.warm, 0, .3 * self.warm) + b("right", 2 * self.warm, 0, .3 * self.warm)
+            + self.mouth("rest") + self.cheeks(),
             "blink": lambda: both(open_=0) + b("left", -4) + b("right", -4) + self.mouth("line"),
-            "happy": lambda: both(smile=True) + b("left", 6, 0, .8) + b("right", 6, 0, .8) + self.mouth("smile"),
+            "happy": lambda: both(smile=True) + b("left", 6, 0, .8) + b("right", 6, 0, .8) + self.mouth("smile") + self.cheeks(1.4),
             "surprised": lambda: both(open_=1.2, look=(0, 0), size=1.15) + b("left", 16, 0, .8) + b("right", 16, 0, .8) + self.mouth("o"),
             "angry": lambda: both(open_=.64, low=.12, look=(r[0] * .4, 0), tilt=1.4) + b("left", -20, 20, -1) + b("right", -20, 20, -1) + self.mouth("frown"),
             "pout": lambda: both(open_=.78, low=.04, look=(.55, .15)) + b("left", -8, 10, -.7) + b("right", -8, 10, -.7) + self.mouth("pout"),
@@ -186,6 +198,18 @@ class Face:
             "eyeroll": lambda: both(open_=.7, low=.05, look=(.3, -.9)) + b(near, -2, 2, .4) + b(far, 18, -5, 1) + self.mouth("wavy"),
             "wink": lambda: e(near, smile=True) + e(far, 1.02, low=.1, look=(0, 0), size=1.04) + b(near, -6, 0, .6) + b(far, 18, -4, 1) + self.mouth("grin"),
         }[name]()
+
+    def cheeks(self, more=1.0):
+        """Soft blush under the eyes, when the face file asks for it."""
+        color = self.s.get("blush")
+        if not color:
+            return ""
+        g = ""
+        for o, i, t, b in self.eyes.values():
+            x, y = (o[0] + i[0]) / 2, b + (b - t) * .55
+            w, h = abs(i[0] - o[0]) * .42 * more ** .3, (b - t) * .2
+            g += f'<ellipse cx="{x}" cy="{y}" rx="{w}" ry="{h}" fill="{color}" opacity="{.9 if self.pixel else .32 * more}"/>'
+        return g
 
     def _squeeze(self):
         g, w = "", (36 if self.pixel else 15) * self.u
@@ -227,6 +251,135 @@ def _skin(raw, holes, seed):
     im.putpixel((x, y), 255)
     ImageDraw.floodfill(im, (x, y), 128)
     return np.asarray(im) == 128
+
+
+def to_snapshot(view, width, size, picture_size):
+    """2 x 3 matrix from pixels of a picture taken with render.py --face (or edited from one) to pixels of the face snapshot.
+
+    view: face_view.json, {"center": [y, z], "scale": camera width, "size": pixels}. width and size: FACE_WIDTH and the
+    snapshot's pixels. Both cameras look straight at the face (azimuth 0, elevation 0), so the map is a scale and a shift:
+    snapshot = k * close + shift, k = (scale / picture) / (width / size). For scale .36 at 800 px and width .2 at 1000 px,
+    k = 2.25 and shift = -400 when both centres are the same.
+    """
+    k = (view["scale"] / picture_size) / (width / size)
+    (cy, cz), (sy, sz) = view["center"], view.get("snapshot_center", view["center"])
+    # image x grows to the character's right (-y seen from the front), image y grows downward (-z)
+    dx = size / 2 - k * picture_size / 2 + (sy - cy) / width * size * -1
+    dy = size / 2 - k * picture_size / 2 + (cz - sz) / width * size
+    return np.array([[k, 0, dx], [0, k, dy]], float)
+
+
+def _fit(picture, raw, guess, stable):
+    """Refine the map with an image match on the parts that should not change (outline of face and hair). Falls back to guess."""
+    import cv2
+    n = raw.size[0]
+    src = np.asarray(picture.convert("L"), np.float32)
+    dst = np.asarray(raw.convert("L"), np.float32)
+    first = cv2.warpAffine(src, guess, (n, n), flags=cv2.INTER_LINEAR)
+    small = 400 / n
+    a, b = (cv2.GaussianBlur(cv2.resize(x, None, fx=small, fy=small, interpolation=cv2.INTER_AREA), (0, 0), 1.5) for x in (first, dst))
+    mask = cv2.resize(stable.astype(np.uint8) * 255, a.shape[::-1], interpolation=cv2.INTER_NEAREST)
+    warp = np.eye(2, 3, dtype=np.float32)
+    try:
+        _, warp = cv2.findTransformECC(b, a, warp, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6), mask, 5)
+    except cv2.error:
+        return guess, "image match failed, used the camera map"
+    warp[:, 2] /= small
+    lin, shift = warp[:, :2], np.hypot(*warp[:, 2])
+    if abs(np.linalg.det(lin) - 1) > .12 or shift > .08 * n or abs(lin[0, 1]) > .1:
+        return guess, "image match disagreed with the camera map, used the camera map"
+    full = np.vstack([warp, (0, 0, 1)])
+    return (np.linalg.inv(full) @ np.vstack([guess, (0, 0, 1)]))[:2], f"matched, moved {shift:.1f} px"
+
+
+def face_region(snapshot, seed, steep=3.0):
+    """The face itself, from the depth map render.py --snapshot writes beside the snapshot: the surface reached from a point between
+    the eyes without crossing a step in depth. Hair in front of the forehead and the neck behind the chin lie past such steps.
+    None when there is no depth map."""
+    import cv2
+    path = Path(snapshot).with_name(Path(snapshot).stem + "_depth.png")
+    if not path.exists():
+        return None
+    info = json.loads(path.with_suffix(".json").read_text())
+    raw = np.asarray(Image.open(path)).astype(np.float32)
+    cells, n = raw.shape[0], Image.open(snapshot).size[0]
+    depth = np.where(raw > 0, (raw - 1) / 65000 * (info["far"] - info["near"]), 99).astype(np.float32)
+    step = steep * info["width"] / cells                    # a few cells' worth of slope; more is a step
+    mask = np.zeros((cells + 2, cells + 2), np.uint8)
+    at = (min(cells - 1, int(seed[0] * cells / n)), min(cells - 1, int(seed[1] * cells / n)))
+    cv2.floodFill(depth.copy(), mask, at, 0, step, step, 4 | cv2.FLOODFILL_MASK_ONLY | (255 << 8))
+    face = mask[1:-1, 1:-1] > 0
+    face = cv2.morphologyEx(face.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    return cv2.resize(face * 255, (n, n), interpolation=cv2.INTER_LINEAR) > 127
+
+
+def adopt(snapshot, spec, pictures, out, view=None, width=None, region="features", grow=1.0):
+    """Turn face pictures from an image model into decals that cover the baked face completely.
+
+    pictures: {expression: path}, either in the snapshot's own framing or taken with render.py --face (then give view, the
+    face_view.json written next to them, and width, FACE_WIDTH). The masks come from face.json and the snapshot, never from the
+    picture's colours, so dark eyes, open mouths, hair and background in the picture cannot open holes or leak in.
+
+    region "features": eyes, brows and mouth, with a margin, plus whatever the picture changed near them.
+    "skin": the whole face, for pictures that add blush or reshape the cheeks.
+    """
+    import cv2
+    spec = json.loads(Path(spec).read_text()) if not isinstance(spec, dict) else spec
+    out = Path(out)
+    (out / "work").mkdir(parents=True, exist_ok=True)
+    raw, face = Image.open(snapshot).convert("RGB"), Face(spec)
+    n = raw.size[0]
+    holes = face.holes()
+    seed = spec.get("skin_at", ((face.eyes["left"][1][0] + face.eyes["right"][1][0]) / 2, (face.eyes["left"][1][1] + face.eyes["right"][1][1]) / 2))
+    skin = faceplate._mask(raw.size, [spec["outline"]]) if spec.get("outline") else _skin(raw, holes, seed)
+    shape = face_region(snapshot, seed)
+    if shape is None:
+        print("WARNING no depth map beside the snapshot, so the face is told apart by colour only; hair or neck may take paint."
+              " Take the snapshot again with render.py --snapshot")
+    plate = np.asarray(Image.open(faceplate.clean(snapshot, out / "work" / "plate.png", holes, skin, spec.get("dark", 440))))[..., :3].astype(float)
+    eye = np.mean([np.linalg.norm(i - o) for o, i, *_ in face.eyes.values()])
+    disk = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(r) + 1,) * 2)  # noqa: E731
+    feat = faceplate._mask(raw.size, holes).astype(np.uint8)
+    near = cv2.dilate(feat, disk(.55 * eye * grow)) > 0
+    inside = cv2.erode(skin.astype(np.uint8), disk(.03 * eye)) > 0
+    stable = (cv2.dilate(skin.astype(np.uint8), disk(.25 * eye)) > 0) & ~(cv2.dilate(feat, disk(.25 * eye)) > 0)
+    rawf, report = np.asarray(raw).astype(float), []
+    for name, path in pictures.items():
+        pic = Image.open(path).convert("RGB")
+        guess = to_snapshot(view, width, n, pic.size[0]) if view else np.array([[n / pic.size[0], 0, 0], [0, n / pic.size[1], 0]])
+        m, how = _fit(pic, raw, guess, stable)
+        art = cv2.warpAffine(np.asarray(pic), m, (n, n), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(float)
+        ring = inside & (cv2.dilate(near.astype(np.uint8), disk(.12 * eye)) > 0) & ~near
+        gain = np.median(plate[ring], 0) / np.maximum(np.median(art[ring], 0), 1) if ring.sum() > 200 else np.ones(3)
+        art = np.clip(art * gain, 0, 255)                    # the picture's skin tone drifts; match it to the model's
+        if region == "skin":
+            keep = inside
+        else:                                                # where the picture differs from clean skin, near the features
+            changed = (np.abs(art - plate).sum(2) > 60) & inside & (cv2.dilate(feat, disk(1.1 * eye * grow)) > 0)
+            changed = cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_OPEN, disk(.02 * eye))
+            keep = (near | (cv2.dilate(changed, disk(.06 * eye)) > 0)) & inside
+        soft = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), .04 * eye)
+        alpha = np.maximum(soft, cv2.erode(keep.astype(np.uint8), disk(.06 * eye)).astype(np.float32))
+        alpha[feat > 0] = 1                                  # every old feature is covered, whatever the picture does there
+        alpha *= skin
+        if shape is not None:                                # only the face surface: nothing on hair in front of it or the neck behind
+            alpha *= cv2.GaussianBlur(shape.astype(np.float32), (0, 0), .015 * eye)
+        color = np.where(alpha[..., None] > 0, art, plate)
+        result = Image.fromarray(np.dstack([color, alpha * 255]).clip(0, 255).astype(np.uint8), "RGBA")
+        for prefix in ("", "px_"):                           # a painted face has no bolder variant; pixel art uses the same
+            result.save(out / f"{prefix}{name}.png")
+        seen = Image.fromarray(rawf.astype(np.uint8)).convert("RGBA")
+        seen.alpha_composite(result)
+        report.append((name, how, seen))
+    tile = 360
+    show = Image.new("RGB", (min(6, len(report)) * tile, math.ceil(len(report) / 6) * tile), "#888")
+    for i, (name, how, seen) in enumerate(report):
+        im = seen.convert("RGB").resize((tile, tile), Image.LANCZOS)
+        ImageDraw.Draw(im).text((6, 6), name, fill="#fff", stroke_width=2, stroke_fill="#000")
+        show.paste(im, (i % 6 * tile, i // 6 * tile))
+        print(f"{name}: {how}")
+    show.save(out / "work" / "preview.png")
+    return out / "work" / "preview.png"
 
 
 def grid(path):
@@ -286,11 +439,29 @@ def make(snapshot, spec, out, names=NAMES):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("grid", "draw"))
+    ap.add_argument("mode", choices=("grid", "draw", "adopt"))
     ap.add_argument("snapshot")
     ap.add_argument("spec", nargs="?")
+    ap.add_argument("pictures", nargs="?", help="adopt: folder of expression pictures named idle.png, happy.png, ...")
     ap.add_argument("out", nargs="?", default="expressions")
+    ap.add_argument("--view", help="adopt: face_view.json from render.py --face, when the pictures were edited from those close-ups")
+    ap.add_argument("--width", type=float, help="adopt: FACE_WIDTH; read from face_view.json when left out")
+    ap.add_argument("--region", choices=("features", "skin"), default="features")
+    ap.add_argument("--grow", type=float, default=1.0, help="adopt: widen the area taken from the pictures, for much larger new eyes")
     a = ap.parse_args()
-    if a.mode == "draw" and not a.spec:
-        ap.error("draw needs face.json")
-    print("wrote", grid(a.snapshot) if a.mode == "grid" else make(a.snapshot, a.spec, a.out))
+    if a.mode != "grid" and not a.spec:
+        ap.error(f"{a.mode} needs face.json")
+    if a.mode == "adopt":
+        if not a.pictures:
+            ap.error("adopt needs a folder of pictures")
+        if a.pictures and a.out == "expressions" and Path(a.pictures).resolve() == Path(a.out).resolve():
+            ap.error("write to another folder than the pictures")
+        view = json.loads(Path(a.view).read_text()) if a.view else None
+        width = a.width or (view or {}).get("snapshot_width")
+        if view and not width:
+            ap.error("give --width, the character's FACE_WIDTH")
+        pics = {p.stem: p for p in sorted(Path(a.pictures).glob("*.png")) if not p.stem.startswith(("px_", "face_view"))}
+        pics = {k[5:] if k.startswith("face_") else k: p for k, p in pics.items()}
+        print("wrote", adopt(a.snapshot, a.spec, pics, a.out, view, width, a.region, a.grow))
+    else:
+        print("wrote", grid(a.snapshot) if a.mode == "grid" else make(a.snapshot, a.spec, a.pictures or a.out))   # draw: the third name is the output

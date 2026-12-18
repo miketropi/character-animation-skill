@@ -2,6 +2,7 @@
 
 python render.py --out out                                  # contact sheet of key poses: look at this first
 python render.py --out out --actions wave,jump --sheet      # the same sheet, only these actions
+python render.py --out out --face                           # one close-up per expression, for judging faces and for image edits
 python render.py --out out --actions wave --still 20        # one frame at full size; --compare ref.png puts the reference beside it
 python render.py --out out --actions idle,angry --style toon
 python render.py --out out --actions sit_down,sit_loop --style pixel --wear hair=buns,top=stripes,bag=none
@@ -21,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 import charkit  # noqa: E402,F401    loads bpy first, so that a character file may import mathutils anywhere
 import faces as face_art  # noqa: E402
@@ -177,6 +178,8 @@ def main():
     ap.add_argument("--webp", action="store_true", help="also write a transparent animated WebP per action, for web pages")
     ap.add_argument("--still", type=int, metavar="FRAME", help="one full-size picture per chosen action at this frame")
     ap.add_argument("--compare", metavar="PICTURE", help="with --still: put the reference picture next to the frame")
+    ap.add_argument("--face", nargs="?", const="all", metavar="NAMES", help="close-ups of the face, straight from the front: all expressions or a comma list")
+    ap.add_argument("--face-scale", type=float, default=1.8, help="with --face: camera width in face widths")
     ap.add_argument("--snapshot", metavar="PNG", help="generated models: picture of the face at FACE_CENTER and FACE_WIDTH, plus a grid")
     ap.add_argument("--style", choices=STEP, default="toon")
     ap.add_argument("--wear", help="slot=item,slot=item; item 'none' removes a slot")
@@ -212,6 +215,8 @@ def main():
     else:
         faces = face_art.make_all(out / "faces", pixel, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     c = mod.build(faces, pixel)
+    if getattr(mod, "IDLE_FACE", None) and c.faces:
+        c.rest_face(mod.IDLE_FACE, pixel)
     wear = parse_wear(a.wear)
     ACTIONS = {**actions_for(a.moves or getattr(mod, "MOVES", "neutral")), **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
     props = {slot: None for x in ACTIONS.values() for slot in x.get("wear", {}) if slot in c.slots}
@@ -250,6 +255,32 @@ def main():
                 grid.paste(on_color(Image.open(tmp / "w.png"), a.background), (k * 400, r * 400))
         grid.save(out / "wardrobe.png")
         print("wrote", out / "wardrobe.png")
+    elif a.face:
+        names = list(c.faces) if a.face == "all" else a.face.split(",")
+        if not c.faces:
+            print("WARNING this character has no drawn faces; every close-up shows its painted face")
+            names = names if a.face != "all" else ["idle"]
+        start("idle" if "idle" in ACTIONS else wanted[0])
+        front, y, z, half = c.face_box()
+        scale, size = 2 * half * a.face_scale, 800           # arms may leave the frame here; the face is what counts
+        c.view(azimuth=0, elevation=0, scale=scale, at=(0, y, z), size=size)
+        tmp.mkdir(exist_ok=True)
+        tiles = []
+        for name in names:
+            c.shot(0, out / f"face_{name}.png", name)
+            tiles.append((name, on_color(Image.open(out / f"face_{name}.png"), a.background)))
+        view = {"center": [y, z], "scale": scale, "size": size, "azimuth": 0, "elevation": 0}
+        if hasattr(mod, "FACE_WIDTH"):                       # for facekit.py adopt: the snapshot's framing
+            view.update(snapshot_width=mod.FACE_WIDTH, snapshot_center=list(mod.FACE_CENTER))
+        (out / "face_view.json").write_text(json.dumps(view))
+        cols, t = min(4, len(tiles)), 400
+        sheet_ = Image.new("RGB", (cols * t, -(-len(tiles) // cols) * t), a.background)
+        for i, (name, im) in enumerate(tiles):
+            im = im.resize((t, t), Image.LANCZOS)
+            ImageDraw.Draw(im).text((8, 6), name, fill="#1f2a36", font_size=26)
+            sheet_.paste(im, (i % cols * t, i // cols * t))
+        sheet_.save(out / "faces.png")
+        print("wrote", out / "faces.png", f"and {len(tiles)} close-ups")
     elif a.still is not None:
         tmp.mkdir(exist_ok=True)
         for n in wanted:

@@ -4,7 +4,7 @@ description: Turn a character idea or reference picture into an animated charact
 license: MIT, except the Star Girl character (see NOTICE.md)
 compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES Python 3.13 or 3.11 exactly, the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Character animation pipeline
@@ -85,7 +85,11 @@ face is a blurry texture that cannot move, and the drawn one is most of what mak
 
 ```bash
 python scripts/render.py --character my_character.py --out out --actions idle --still 0 --compare front.png
+python scripts/render.py --character my_character.py --out out --face        # judge every expression here, not in full-body frames
 ```
+Full-body frames show body language; at that size eyes and mouth are a few pixels. Judge expressions in the close-ups, and the idle face above all,
+since it is on screen most of the time. Faces painted by an image model go through `facekit.py adopt`, never straight into `load_face_decals`
+(`references/tripo.md`, step 4).
 
 ### 4. Contact sheet (gate 3)
 ```bash

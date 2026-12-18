@@ -15,6 +15,10 @@ Compare with the reference side by side (`--still ... --compare front.png`). Jud
 - Recognisable at a glance next to the reference: silhouette, head size, hair, colours
 - The face is **drawn**, sharp, and in the style of the reference. No ghost of the old eyes, no smear, no grey patch on the skin
 - Both eyes look at the same point; brows and mouth sit where the reference has them
+- In the `--face` close-ups: every expression reads at a glance, and `idle` looks alive and like this character: an iris with catch lights, a soft
+  mouth, not a blank stare. Then check one full-body frame: if the face is lost there, enlarge the head or plan close shots, do not redraw it
+- Faces from an image model: no line of the old face anywhere, no see-through eyes, no paint on hair or neck, the same hair and face width in
+  every expression
 - Letters and emblems are readable or repaired, never garbled
 - No hole, spike, or piece floating off the body
 

@@ -101,6 +101,56 @@ def check_faces(folder):
             for p in ("", "px_"):
                 got = np.asarray(Image.open(out / f"{p}{n}.png")).astype(int)
                 assert n == "idle" or abs(got - idle).max() > 60, f"{p}{n} looks like idle"
+    art = facekit.Face(dict(spec, style="open")).draw("idle")
+    assert "#5a3a28" in art and art.count("#fdfaf2") == 4, "idle eyes need an iris and two catch lights each"
+    assert "#000000" not in facekit.Face(dict(spec, style="open", iris=False)).draw("idle")
+
+
+def check_adopt(folder):
+    """Painted faces from an image model cover the baked face, and touch neither hair nor the neck, whatever they hold there."""
+    import cv2
+    n, folder = 600, folder / "adopt"
+    (folder / "ai").mkdir(parents=True)
+    old = Image.new("RGB", (n, n), "#202020")
+    d = ImageDraw.Draw(old)
+    d.ellipse([110, 60, 490, 520], fill="#d9a27c")
+    d.rectangle([250, 500, 350, 600], fill="#d9a27c")                    # neck, the same colour as the face
+    d.rectangle([110, 40, 490, 130], fill="#202020")                      # fringe over the forehead
+    for x in (210, 390):
+        d.ellipse([x - 50, 250, x + 50, 320], outline="#111111", width=8)
+        d.line([x - 45, 205, x + 45, 205], fill="#111111", width=10)
+    d.line([270, 420, 330, 420], fill="#702020", width=6)
+    old.save(folder / "face.png")
+    depth = np.full((256, 256), 60000, np.uint16)                        # the neck lies far behind the chin, the fringe in front
+    yy, xx = np.mgrid[:256, :256] * n / 256
+    inface = ((xx - 300) / 190) ** 2 + ((yy - 290) / 230) ** 2 < 1
+    depth[inface] = (20000 + 3000 * (((xx - 300) / 190) ** 2 + ((yy - 290) / 230) ** 2))[inface]
+    depth[(yy < 130) & (yy > 40) & (xx > 110) & (xx < 490)] = 3000
+    depth[(yy > 515) & (xx > 250) & (xx < 350)] = 50000
+    Image.fromarray(depth).save(folder / "face_depth.png")
+    (folder / "face_depth.json").write_text(json.dumps({"near": 1.9, "far": 2.1, "width": .2, "cells": 256}))
+    spec = dict(eye_left=dict(outer=[160, 285], inner=[260, 285], top=250, bottom=320), eye_right=dict(outer=[440, 285], inner=[340, 285], top=250, bottom=320),
+                brow_left=[[165, 205], [210, 203], [255, 205]], brow_right=[[435, 205], [390, 203], [345, 205]], mouth=[300, 420])
+    ai = Image.new("RGB", (n, n), "#9a9a9a")                             # grey background, warmer skin, other features, dark scarf on the neck
+    d = ImageDraw.Draw(ai)
+    d.ellipse([110, 60, 490, 520], fill="#e6a476")
+    d.rectangle([250, 500, 350, 600], fill="#7a1010")
+    d.rectangle([110, 40, 490, 130], fill="#202020")
+    for x in (210, 390):
+        d.arc([x - 50, 260, x + 50, 330], 200, 340, fill="#111111", width=9)  # happy closed eyes
+    d.chord([255, 395, 345, 460], 0, 180, fill="#3a0d0d")                 # open mouth: dark, must not open a hole
+    ai = ai.rotate(1, translate=(6, -4), fillcolor="#9a9a9a")
+    ai.save(folder / "ai" / "happy.png")
+    facekit.adopt(folder / "face.png", spec, {"happy": folder / "ai" / "happy.png"}, folder / "out")
+    got = np.asarray(Image.open(folder / "out" / "happy.png")).astype(int)
+    seen = np.asarray(old.convert("RGBA")).astype(float)
+    a = got[..., 3:] / 255
+    seen = (got[..., :3] * a + seen[..., :3] * (1 - a)).astype(int)
+    assert got[285, 160, 3] > 250 and abs(seen[285, 162] - (217, 162, 124)).max() < 25, f"old eye shows: {seen[285, 162]}"
+    assert seen[430, 300].sum() < 250, "the open mouth was cut out"
+    assert got[560, 300, 3] == 0, "the picture painted the neck"
+    assert got[100, 300, 3] == 0 and got[10, 10, 3] == 0, "the picture painted hair or background"
+    assert cv2.absdiff(seen[350:380, 280:320].astype(np.uint8), np.uint8([217, 162, 124])).max() < 30, "the picture's skin tone was not matched"
 
 
 def check_body():
@@ -265,6 +315,23 @@ def check_3d(folder):
     assert count[1] > 5 * count[0], f"colours in toon and 3d: {count}"
 
 
+def check_close_ups(folder):
+    """--face gives a large, straight view of each expression; IDLE_FACE swaps the face at rest."""
+    folder = folder / "close"
+    mine = folder / "mine.py"
+    folder.mkdir()
+    mine.write_text("from example_character import *\nIDLE_FACE = 'happy'\n")
+    run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder), "--character", str(mine), "--face", "idle,happy,surprised"]
+    subprocess.run(run, check=True, capture_output=True)
+    shots = {n: np.asarray(Image.open(folder / f"face_{n}.png")) for n in ("idle", "happy", "surprised")}
+    assert (shots["idle"] == shots["happy"]).all(), "IDLE_FACE did not replace the face at rest"
+    assert abs(shots["surprised"].astype(int) - shots["happy"]).max() > 100
+    seen = shots["surprised"][..., 3] > 0
+    assert seen.mean() > .3, "the face does not fill the close-up"
+    view = json.loads((folder / "face_view.json").read_text())
+    assert view["azimuth"] == 0 and view["size"] == 800
+
+
 def check_render(folder):
     """The command line writes sheets whose size matches the JSON, in both styles and from several sides."""
     run = [sys.executable, str(ROOT / "scripts" / "render.py"), "--out", str(folder)]
@@ -297,7 +364,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

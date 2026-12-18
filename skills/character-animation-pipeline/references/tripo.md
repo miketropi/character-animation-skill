@@ -74,7 +74,27 @@ the Tripo bone names, bakes the transforms, scales to height 1 and stretches the
      to `holes`. Everything inside a hole becomes skin, so keep holes off the hair. For paint over the hair, give an
      `outline` of the skin. A lash tip that lies on the hair itself is usually invisible at final size; leave it
    - `idle` should look like the original face. Tune `look`, `iris`, `brow_width`, `lashes` and `style`
+   - judge them on the model with `render.py --face`, one close-up per expression, straight from the front
+   **The resting face matters most**, because it is on screen most of the time. Eyes get a deep brown iris and two catch lights by default; set `"iris"`
+   to the character's own eye colour (a dull grey reads as lifeless, `false` gives black eyes). `"rest"` (0 to 1, default .5) adds a soft smile and lifts
+   the lower lids a little; 0 is the old flat stare, which suits a sullen or tired character. `"blush": "#e8817a"` adds rosy cheeks to idle and happy.
+   A character whose personality is a grin can rest on another expression: `IDLE_FACE = "happy"` in the character file, or a picture's path.
    Different drawing styles, such as manga eyes, need your own SVG over `work/plate.png`, saved under the same names.
+
+   **Faces painted by an image model.** Possible, and often more alive, but never load the pictures directly: their hair, background and soft edges
+   let the baked face show through. Instead:
+   1. `render.py --character my_character.py --snapshot face.png` (again if it is older than this version: it now writes `face_depth.png` beside it,
+      which tells the face from hair in front of it and from the neck behind the chin)
+   2. `render.py --character my_character.py --out close --face idle` gives a neutral close-up and `close/face_view.json`
+   3. edit `close/face_idle.png` with the image model, one expression at a time, asking it to keep the framing, hair and face shape, and save the results as
+      `ai/happy.png`, `ai/surprised.png` ... Any size works
+   4. `python scripts/facekit.py adopt face.png face.json ai expressions --view close/face_view.json` lines each picture up with the model (from the
+      camera numbers, then by matching the outline of face and hair), matches its skin tone, and keeps only the face itself. The masks come from
+      `face.json` and the depth, never from the picture's colours, so dark eyes and open mouths stay whole. The map from close-up to snapshot is
+      `facekit.to_snapshot()`: for a .36 close-up at 800 px and a FACE_WIDTH of .2 at 1000 px it is `x * 2.25 - 400`
+   5. look at `expressions/work/preview.png`, then `render.py --face` again. If new eyes are much larger than the old ones and get cut off, add
+      `--grow 1.5`; for blush or reshaped cheeks, `--region skin`. Image models drift: if one picture has other hair or a wider face, edit it again
+      rather than keep it, because switching between expressions makes the difference jump out
 5. **Repair prints.** Garbled lettering is covered the same way with `add_decal`, at the chest.
 6. **Add a tail, ears or a long scarf** with extra bones. They lag behind the body by themselves:
    ```python

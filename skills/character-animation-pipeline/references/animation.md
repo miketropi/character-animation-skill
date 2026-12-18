@@ -120,5 +120,6 @@ Walk and run are drawn at 12 pictures a second in pixel art too, because at 8 th
 (24 / step pictures a second; its length must be a multiple of the step), or set all of them with `render.py --fps 12`. More pictures mean larger sheets.
 
 ## Checking
-Render the contact sheet after every change, and run `tests/test_pipeline.py` for a jumpy joint or an open loop. The side view shows what the front view hides: feet sliding, hips
+Body language is judged in full-body frames, faces in `render.py --face` close-ups: at full-body size the eyes are a few pixels, and `--scale` cannot
+zoom in, because every action keeps the room its widest pose needs. Render the contact sheet after every change, and run `tests/test_pipeline.py` for a jumpy joint or an open loop. The side view shows what the front view hides: feet sliding, hips
 below the floor, hands inside the thighs. To fix a hand that sinks in, move its target out by about the limb's radius.
