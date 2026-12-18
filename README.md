@@ -30,7 +30,7 @@ Biscuit started as a short description of a baker boy. Presenting the loaf is an
 - **Renders 4 or 8 directions** for top-down games
 - **Animates from key poses**, with automatic knees and elbows, swinging hair and 2D expressions
 - **Starts from a character sheet**: turnaround, expressions, poses and moods, approved before anything is paid for; `pack.py` checks the finished character against it
-- **Expressions that match the sheet**: 14 drawn faces including laugh and sad, a resting face with life in it, close-ups beside the sheet, and faces painted by an image model fitted cleanly
+- **Expressions that match the sheet**: 14 drawn faces including laugh and sad, or the model's own ARKit and VRM face shape keys with the same names, a resting face with life in it, close-ups beside the sheet, and faces painted by an image model fitted cleanly
 - **Moves in character**: feminine, masculine or neutral body language for every action, or your own mix
 - **Makes them talk**: lip sync, faces that follow the emotion in the voice, gestures, camera shots and subtitles
 - **Swaps outfits and hairstyles** on one skeleton, so every action works with every look
@@ -114,7 +114,7 @@ Two skills that work alone or together. `voice-performance` casts, directs and r
 ```
 skills/character-animation-pipeline/
 ├── SKILL.md                     workflow the agent follows
-├── references/                  setup, sheet, quality, Tripo, animation, talking, wardrobe, styles
+├── references/                  setup, sheet, shape keys, quality, Tripo, animation, talking, wardrobe, styles
 ├── tests/                       quick self-check, no framework needed
 └── scripts/
     ├── charkit.py               skeleton, meshes, toon materials, IK, hair physics
@@ -124,6 +124,7 @@ skills/character-animation-pipeline/
     ├── example_imported.py      template for a generated, rigged GLB
     ├── imported.py              load that GLB with the same actions, styles and slots
     ├── faceplate.py             erase a painted face
+    ├── shapes.py                expressions and lip sync on a model's own ARKit or VRM face shape keys
     ├── facekit.py               draw 14 expressions in its place, or fit faces painted by an image model
     ├── prepare_glb.mjs          unpack and thin a downloaded GLB (Node.js)
     ├── actions.py               idle, wave, walk, run, jump, surprised, angry, curious, skeptical, wink, sitting

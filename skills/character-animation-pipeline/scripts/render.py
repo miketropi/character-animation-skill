@@ -215,7 +215,11 @@ def main():
     else:
         faces = face_art.make_all(out / "faces", pixel, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     c = mod.build(faces, pixel)
-    if getattr(mod, "IDLE_FACE", None) and c.faces:
+    if getattr(mod, "SHAPE_FACES", None):
+        if not getattr(c, "shape_face", None) and not c.use_shape_keys():
+            raise SystemExit("SHAPE_FACES is set, but this model has no face shape keys with ARKit or VRM names")
+        c.shape_face.tune(mod.SHAPE_FACES)
+    if getattr(mod, "IDLE_FACE", None) and c.expressions():
         c.rest_face(mod.IDLE_FACE, pixel)
     wear = parse_wear(a.wear)
     ACTIONS = {**actions_for(a.moves or getattr(mod, "MOVES", "neutral")), **getattr(mod, "ACTIONS", {})}  # a character file may bring its own
@@ -260,9 +264,14 @@ def main():
         grid.save(out / "wardrobe.png")
         print("wrote", out / "wardrobe.png")
     elif a.face:
-        names = list(c.faces) if a.face == "all" else a.face.split(",")
-        if not c.faces:
-            print("WARNING this character has no drawn faces; every close-up shows its painted face")
+        names = c.expressions() if a.face == "all" else a.face.split(",")
+        if getattr(c, "shape_face", None):
+            print(f"face shape keys: {len(c.shape_face.keys)} ({c.shape_face.kind})")
+            for n in names:
+                if c.shape_face.missing(n):
+                    print(f"  {n} needs keys this model lacks: {', '.join(c.shape_face.missing(n))}")
+        if not c.expressions():
+            print("WARNING this character has no drawn faces and no face shape keys; every close-up shows its painted face")
             names = names if a.face != "all" else ["idle"]
         start("idle" if "idle" in ACTIONS else wanted[0])
         front, y, z, half = c.face_box()
@@ -358,8 +367,8 @@ def main():
                 d = tmp / f"{a.style}_{n}{tail}"
                 shutil.rmtree(d, ignore_errors=True)
                 d.mkdir(parents=True)
-                for i, f in enumerate(times[n]):
-                    c.shot(f, d / f"{i:03d}.png", face_at(x["face"], f), 1 if pixel else 3)
+                for i, f in enumerate(times[n]):                 # shape keys ease from one face into the next
+                    c.shot(f, d / f"{i:03d}.png", face_at(x["face"], f), 1 if pixel else 3, .45 if i else 0)
                 files[n, tail] = sorted(d.glob("*.png"))
                 bad = check_margins(files[n, tail], 1 if pixel else 6)
                 if bad:

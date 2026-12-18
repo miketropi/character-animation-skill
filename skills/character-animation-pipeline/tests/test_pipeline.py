@@ -315,6 +315,57 @@ def check_3d(folder):
     assert count[1] > 5 * count[0], f"colours in toon and 3d: {count}"
 
 
+def check_shape_keys(folder):
+    """A model with its own face keys, in any common naming, shows every expression with them, in close-ups and in films."""
+    import shapes
+    for name in ("eyeBlinkLeft", "eyeBlink_L", "Eye_Blink_L", "blendShape1.eyeBlinkLeft", "EyeBlinkLeft"):
+        assert shapes.squash(name).endswith("eyeblinkleft"), name
+    folder = folder / "shapes"
+    folder.mkdir()
+    mine = folder / "mine.py"
+    mine.write_text("""import bpy
+import example_character as base
+from example_character import *
+
+def build(faces, pixel=False):
+    c = base.build(faces, pixel)
+    c.faces = {}                                 # the drawn face stays as it is: only the keys move the face
+    head = next(o for o in bpy.data.objects if o.type == "MESH" and o.name == "face")
+    head.shape_key_add(name="Basis")
+    front = max(v.co.x for v in head.data.vertices)
+    for i, n in enumerate(["eyeBlink_L", "eyeBlink_R", "mouthSmile_L", "mouthSmile_R", "mouthFrown_L", "mouthFrown_R", "browInnerUp",
+                           "browDown_L", "browDown_R", "jawOpen", "eyeWide_L", "eyeWide_R", "mouthPucker", "cheekSquint_L", "cheekSquint_R"]):
+        k = head.shape_key_add(name=n)
+        for v, b in zip(head.data.vertices, k.data):
+            b.co.z += .004 * (i + 1) * (v.co.x > front - .03)       # each key moves the front of the face by its own amount
+    sk = head.data.shape_keys                    # an animation from the file that must not win
+    sk.key_blocks["jawOpen"].value = 1
+    sk.key_blocks["jawOpen"].keyframe_insert("value", frame=1)
+    c.use_shape_keys()
+    return c
+
+SHAPE_FACES = {"smug": {"mouthSmileLeft": .9, "browDownRight": .5}}
+IDLE_FACE = "happy"
+""")
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "render.py"), "--character", str(mine), "--out", str(folder),
+                        "--face", "idle,happy,sad,smug,blink"], check=True, capture_output=True, text=True)
+    assert "face shape keys: 15 (arkit)" in r.stdout, r.stdout[-600:]
+    got = {n: np.asarray(Image.open(folder / f"face_{n}.png")).astype(int) for n in ("idle", "happy", "sad", "smug", "blink")}
+    assert (got["idle"] == got["happy"]).all(), "IDLE_FACE did not reach the keys"
+    assert abs(got["happy"] - got["sad"]).max() > 50 and abs(got["sad"] - got["blink"]).max() > 50, "the keys did not move the face"
+    assert abs(got["smug"] - got["happy"]).max() > 50, "SHAPE_FACES did not add an expression"
+    speech(folder, "s", [("[laughs]", 0, .5), ("Ba", .6, 1.1), ("má", 1.2, 1.6)])      # a film runs on the keys too
+    (folder / "scene.json").write_text(json.dumps({"size": [320, 180], "lead_in": .1, "lead_out": .1, "cast": {"me": {"character": str(mine), "x": 0}},
+                                                   "lines": [{"who": "me", "file": "s.json", "shots": [{"shot": "close:me"}]}]}))
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "talk.py"), str(folder / "scene.json"), "--out", str(folder / "film"), "--still", ".3", "1.0"],
+                   check=True, capture_output=True)
+    a, b = (np.asarray(Image.open(p).convert("RGB")).astype(int) for p in sorted((folder / "film").glob("still_*.png")))
+    assert abs(a - b).max() > 60, "the face keys did not act in the film"
+    m = dict(open=1, squint=0, arc=0, look_x=.5, look_y=0, up=.5, worry=-.5, uneven=0, smile=.8, part=0)
+    w = shapes.from_performance(m, (1.1, .8, 0, .5, .2), 1, 0)
+    assert w["jawOpen"] > .3 and w["mouthSmileLeft"] > .5 and w["browDownLeft"] > .3 and all(0 <= v <= 1.5 for v in w.values()), w
+
+
 def check_pack(folder):
     """The pack finds what the sheet has and the character lacks, and shows each expression under its sheet cell."""
     folder = folder / "pack"
@@ -385,7 +436,7 @@ def check_render(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as t:
         failed = 0
-        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_pack, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
+        for fn, args in ((check_actions, ()), (check_gait, ()), (check_body, ()), (check_faces, (Path(t),)), (check_speech, (Path(t),)), (check_fastdraw, (Path(t),)), (check_talk, (Path(t),)), (check_places, ()), (check_no_faces, ()), (check_adopt, (Path(t),)), (check_close_ups, (Path(t),)), (check_pack, (Path(t),)), (check_shape_keys, (Path(t),)), (check_reruns, (Path(t),)), (check_broken_ffmpeg, (Path(t),)), (check_3d, (Path(t),)), (check_render, (Path(t),))):
             try:
                 fn(*args)
                 print("ok  ", fn.__name__)

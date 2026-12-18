@@ -23,6 +23,7 @@ import numpy as np  # noqa: E402
 
 from lipsync import VISEMES, Line  # noqa: E402
 from media import need_ffmpeg  # noqa: E402
+import shapes  # noqa: E402
 from perform import Blinks, Body, DrawnFace, Mood, PlateFace, feeling_for, line_moods, smooth  # noqa: E402
 
 REACTIONS = {"warm": "warm", "laugh": "happy", "happy": "warm", "excited": "happy", "sad": "worried", "sigh": "worried", "proud": "warm", "surprised": "curious",
@@ -166,13 +167,15 @@ def load(scene, who, work):
         talker = PlateFace(scene.folder / c["plate"], json.loads(f.read_text()), pixel)
         pictures = mod.make_faces(faces_dir, pixel)
     else:
-        talker = mod.talking_face() if hasattr(mod, "talking_face") else DrawnFace(mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""), bold=pixel)
+        talker = mod.talking_face() if hasattr(mod, "talking_face") else DrawnFace(getattr(mod, "SKIN", "#f6cfae"), extra=getattr(mod, "FACE_EXTRA", ""), bold=pixel)
         if hasattr(mod, "make_faces"):
             pictures = mod.make_faces(faces_dir, pixel)
         else:
             import faces
             pictures = faces.make_all(faces_dir, pixel, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     rig = mod.build(pictures, pixel)
+    if getattr(mod, "SHAPE_FACES", None) and (getattr(rig, "shape_face", None) or rig.use_shape_keys()):
+        rig.shape_face.tune(mod.SHAPE_FACES)
     if getattr(mod, "IDLE_FACE", None) and rig.faces:
         rig.rest_face(mod.IDLE_FACE, pixel)
     return mod, rig, talker
@@ -222,6 +225,7 @@ def perform(scene, who, work, times, sizes, threads, scale, fps):
     nodes = [m.node_tree.nodes["FACE"] for m in bpy.data.materials if m.node_tree and "FACE" in m.node_tree.nodes]
     sheet = work / f"{who}_face.png"
     image, layers, last = None, {}, None
+    shaped = bool(getattr(rig, "shape_face", None)) and not nodes     # no drawn face: the model's own keys carry the acting
     fast = rig.picture((0, .01, 0, .01)) is not None
     look = next((d for v in rig.looks.values() for d in v.get("decals", []) if d["name"] == "FACE"), None) or rig.looks.get("face")
     speak = [(r["start"], r["end"], r["line"]) for r in scene.lines if r["who"] == who]
@@ -254,7 +258,11 @@ def perform(scene, who, work, times, sizes, threads, scale, fps):
         gaze = bend(plan["aim"], t, .22, lambda x: {"partner": .55 * side, "camera": 0.0, "away": -.8 * side}[x])
         dart = random.Random(int(t / 1.3) * 7 + seed)
         m["look_x"] = max(-1, min(1, m["look_x"] + gaze * (1 - abs(yaw) / 60) + dart.uniform(-.10, .10)))
-        key = (tuple(np.round(list(m.values()), 2)), tuple(np.round(shape, 2)), round(blinks.amount(t), 1), round(silent, 1))
+        if shaped:                                           # its own face keys: mood, gaze, blinks and visemes as weights
+            rig.shape_face.show((shapes.from_performance if rig.shape_face.kind == "arkit" else shapes.vrm_performance)(m, shape, blinks.amount(t), silent), .35)
+            key = last
+        else:
+            key = (tuple(np.round(list(m.values()), 2)), tuple(np.round(shape, 2)), round(blinks.amount(t), 1), round(silent, 1))
         if key != last:
             drawn = talker.image(m, shape, blinks.amount(t), silent)
             if fast:

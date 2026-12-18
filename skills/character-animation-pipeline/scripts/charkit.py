@@ -192,6 +192,22 @@ class Character:
                      "wink": "happy", "happy": "idle", "oof": "blink", "pout": "angry",
                      "laugh": "happy", "sad": "blink"}
 
+    def use_shape_keys(self, meshes=None, tune=None):
+        """Show expressions with the model's own face shape keys (ARKit or VRM names). Returns False when it has too few."""
+        import shapes
+        face = shapes.ShapeFace(meshes if meshes is not None else [o for o in self.scene.objects if o.type == "MESH"])
+        if not face:
+            return False
+        if tune:
+            face.tune(tune)
+        self.shape_face = face
+        return True
+
+    def expressions(self):
+        """Every expression this character can show, drawn or with shape keys."""
+        shaped = list(self.shape_face.table) if getattr(self, "shape_face", None) else []
+        return list(dict.fromkeys([*self.faces, *shaped]))
+
     def face_image(self, name):
         """The drawing for an expression, or the closest one this character has."""
         while name not in self.faces and name != "idle":
@@ -200,6 +216,10 @@ class Character:
 
     def rest_face(self, face, pixel=False):
         """Use another face at rest: the name of one of the character's expressions, or a picture (its px_ twin in pixel art)."""
+        if getattr(self, "shape_face", None) and face in self.shape_face.table:
+            self.shape_face.table["idle"] = dict(self.shape_face.table[face])
+            if not self.faces:
+                return
         if face in self.faces:
             self.faces["idle"] = self.faces[face]
             return
@@ -210,12 +230,14 @@ class Character:
             raise SystemExit(f"IDLE_FACE {face!r} is neither an expression of this character ({', '.join(self.faces)}) nor a picture")
         self.faces["idle"] = bpy.data.images.load(str(p.resolve()))
 
-    def set_face(self, name):
+    def set_face(self, name, ease=0.0):
+        if getattr(self, "shape_face", None):                # its own lids, brows and mouth
+            self.shape_face.show(self.shape_face.weights(name, self.FACE_FALLBACK), ease)
         if self.faces:                                       # a model without drawn faces keeps the one it came with
             self.show_face(self.face_image(name))
-        elif not getattr(self, "_told", False):
+        elif not getattr(self, "shape_face", None) and not getattr(self, "_told", False):
             self._told = True
-            print("WARNING this character has no drawn faces, so its expression will not change; see load_face_decals")
+            print("WARNING this character has no drawn faces and no face shape keys, so its expression will not change; see load_face_decals")
 
     def show_face(self, image):
         """Put one Blender image on the face."""
@@ -850,10 +872,10 @@ class Character:
         x0, y0, x1, y1 = np.array(box).T
         return float(x0.min()), float(x1.max()), float(y0.min()), float(y1.max())
 
-    def shot(self, frame, path, face=None, smooth=3):
+    def shot(self, frame, path, face=None, smooth=3, ease=0.0):
         self.scene.frame_set(int(frame))
         if face:
-            self.set_face(face)
+            self.set_face(face, ease)
         got = self.picture(smooth=smooth)
         if got:
             from PIL import Image

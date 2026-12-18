@@ -93,6 +93,7 @@ class ImportedCharacter(Character):
                           + (self.joint("L_Hand") - self.joint("L_Forearm")).length) / .178
         self.body = body
         self.slots = {"base": {"body": list(body)}}
+        self.use_shape_keys(list(body))                     # an avatar with ARKit or VRM face keys moves its own face
         self.materials_flat()
 
     @staticmethod

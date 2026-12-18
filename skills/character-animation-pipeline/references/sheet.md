@@ -72,6 +72,7 @@ The names are the ones the scripts use.
      cell. Go through them with the mouth-covered test; fix what reads differently by moving points in `face.json`
    - an expression the kit draws too differently from the sheet (a special smile, manga tears): draw it yourself over `work/plate.png`, or
      paint it from the close-up with an image model and bring it in with `facekit.py adopt` (`references/tripo.md`, step 4)
+   - a model with its own face shape keys skips the drawing: tune `SHAPE_FACES` until the close-ups match (`references/shape_keys.md`)
    - set `IDLE_FACE` if the character rests on another face, and `MOODS` for the mood page
 3. `python scripts/pack.py my_character.py --sheet sheet/sheet.json --out pack` lists anything the sheet has and the character lacks,
    writes `pack/pack.json`, and `pack/preview.png` with each expression under its sheet cell, then every mood. Fix until nothing is missing.

@@ -22,6 +22,8 @@ Compare with the reference side by side (`--still ... --compare front.png`). Jud
 - Both eyes look at the same point; brows and mouth sit where the reference has them
 - In the `--face` close-ups: every expression reads at a glance, and `idle` looks alive and like this character: an iris with catch lights, a soft
   mouth, not a blank stare. Then check one full-body frame: if the face is lost there, enlarge the head or plan close shots, do not redraw it
+- Faces from shape keys: `render.py --face` lists no expression that lacks keys it needs, and each reads as its sheet cell; tune
+  weak ones with `SHAPE_FACES` rather than accept a face that barely moves
 - Faces from an image model: no line of the old face anywhere, no see-through eyes, no paint on hair or neck, the same hair and face width in
   every expression
 - Letters and emblems are readable or repaired, never garbled

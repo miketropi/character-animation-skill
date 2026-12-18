@@ -1,10 +1,10 @@
 ---
 name: character-animation-pipeline
-description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon, pixel art or a lit 3D look. Covers the character sheet (turnaround, expressions, poses, moods), an AI 3D model and rig (Tripo via MCP), drawn faces matched to the sheet, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
+description: Turn a character idea or reference picture into an animated character, using a 3D rig rendered as flat 2D cartoon, pixel art or a lit 3D look. Covers the character sheet (turnaround, expressions, poses, moods), an AI 3D model and rig (Tripo via MCP), drawn faces matched to the sheet or the model's own ARKit and VRM face shape keys, hand-made actions such as idle, surprised, angry or sitting, swappable outfits and hairstyles, sprite sheets and preview videos, and talking characters with lip sync, facial acting, gestures and camera shots for news reports, interviews and explainers. Use this whenever the user wants to rig, animate, pose, pixelate, dress up or make sprites of a character, asks for a chibi, mascot or game character with several states, wants 3D turned into a 2D look, wants a character to speak or present, or has a GLB that "shows nothing", even if they never mention Blender or Tripo.
 license: MIT, except the Star Girl character (see NOTICE.md)
 compatibility: Designed for Claude models (tested with Claude Opus 5.5). REQUIRES Python 3.13 or 3.11 exactly, the Tripo MCP server with a plan that can export models, Blender as a Python module (bpy), ffmpeg and Node.js 18+. Anything with speech also REQUIRES the ElevenLabs MCP server and the voice-performance skill. Checked by scripts/doctor.py before any work starts.
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # Character animation pipeline
@@ -80,6 +80,9 @@ generate it. Write `sheet/sheet.json`. The user approves the sheet before any cr
 are made from it. A sheet the user brings is checked against the same list and completed, not redrawn.
 
 ### 3. Model, rig and face (gate 2)
+**A model that already has face shape keys** (VRM, Ready Player Me, Avaturn, Character Creator, or ARKit keys from an add-on) needs no drawn
+face: its keys show every expression by themselves. Read `references/shape_keys.md` and tune it with `SHAPE_FACES` against the sheet.
+
 Read `references/tripo.md` and follow it: the turnaround views, model, rig, export, `prepare_glb.mjs`, `example_imported.py`, then the drawn face
 with `facekit.py` matched to the sheet's expressions, the repaired prints, and any bag or prop the brief needs. Do not skip the face. A generated
 face is a blurry texture that cannot move, and the drawn one is most of what makes the result look like a cartoon.

@@ -35,7 +35,10 @@ def load(path, out):
     pictures = mod.make_faces(out / "faces", False) if hasattr(mod, "make_faces") else \
         face_art.make_all(out / "faces", False, skin=mod.SKIN, extra=getattr(mod, "FACE_EXTRA", ""))
     c = mod.build(pictures, False)
-    if getattr(mod, "IDLE_FACE", None) and c.faces:
+    if getattr(mod, "SHAPE_FACES", None):
+        if getattr(c, "shape_face", None) or c.use_shape_keys():
+            c.shape_face.tune(mod.SHAPE_FACES)
+    if getattr(mod, "IDLE_FACE", None) and c.expressions():
         c.rest_face(mod.IDLE_FACE)
     acts = {**actions_for(getattr(mod, "MOVES", "neutral")), **getattr(mod, "ACTIONS", {})}
     for mood, m in getattr(mod, "MOODS", {}).items():
@@ -49,7 +52,7 @@ def problems(sheet, c, acts, mod, base):
         if not (base / p).exists():
             bad.append(f"view {v}: {p} is missing")
     for e in sheet.get("expressions") or []:
-        if e not in c.faces:
+        if e not in c.expressions():
             bad.append(f"expression {e}: not drawn (it would fall back to {c.FACE_FALLBACK.get(e, 'idle')})")
     for p in sheet.get("poses", []):
         if p not in acts:
@@ -65,7 +68,7 @@ def problems(sheet, c, acts, mod, base):
         if m["action"] not in acts:
             bad.append(f"MOODS: unknown action {m['action']}")
         for face in ([m["face"]] if isinstance(m["face"], str) else m["face"].values()):
-            if face not in c.faces:
+            if face not in c.expressions():
                 bad.append(f"MOODS: face {face} is not drawn")
     return bad
 
@@ -74,7 +77,7 @@ def preview(c, acts, out, sheet=None, base=None, background="#cfe3dc"):
     """Each expression as a close-up, under its cell from the sheet when there is one; then every mood."""
     t = 240
     cells = sheet.get("expressions") if sheet and isinstance(sheet.get("expressions"), dict) else {}
-    names = list(dict.fromkeys([*cells, *c.faces])) or ["idle"]
+    names = list(dict.fromkeys([*cells, *c.expressions()])) or ["idle"]
     start = "idle" if "idle" in acts else next(iter(acts))
     x = acts[start]
     c.animate("_pack", x["keys"], x["length"], x["loop"], x.get("layer"))
@@ -85,7 +88,8 @@ def preview(c, acts, out, sheet=None, base=None, background="#cfe3dc"):
     rows = []
     if cells:
         rows.append([(f"sheet: {n}", fit(base / cells[n], t) if n in cells and (base / cells[n]).exists() else None) for n in names])
-    rows.append([(n if n in c.faces else f"{n}: MISSING", shot(c, out, n) if n in c.faces else None) for n in names])
+    have = c.expressions()
+    rows.append([(n if n in have else f"{n}: MISSING", shot(c, out, n) if n in have else None) for n in names])
     c.view(azimuth=-30, scale=1.1, at=(0, 0, .55), size=t)
     moods = [(n, posed(c, acts, n, out)) for n in acts if n in getattr(c, "_moods", ())]
     if moods:
@@ -139,7 +143,9 @@ def main():
     manifest = {
         "character": str(Path(a.character).resolve()),
         "name": sheet.get("name", Path(a.character).stem),
-        "expressions": {k: bpy_path(v) for k, v in c.faces.items()},
+        "expressions": {**({k: "shape keys" for k in c.shape_face.table} if getattr(c, "shape_face", None) else {}),
+                        **{k: bpy_path(v) for k, v in c.faces.items()}},
+        "shape_keys": c.shape_face.kind if getattr(c, "shape_face", None) else None,
         "idle_face": getattr(mod, "IDLE_FACE", None),
         "moves": getattr(mod, "MOVES", "neutral"),
         "actions": [n for n in acts if n not in c._moods],
